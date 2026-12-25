@@ -254,18 +254,20 @@ test_that("the old manifest stays back while an old table is not restored", {
 })
 
 test_that("a lost old file is never reported as an unchanged result", {
-  # Catches the message claiming the previous result is there when one of its
-  # tables no longer is.
-  d <- old_result_folder()
-  expect_error(
-    overwrite_with(.fora_reference(pvalue = 1), d, function(n, from, to, real) {
-      if (n != 5L) return(real(from, to))
-      unlink(temporary_file(d, ".writeRich-old-tested"))
-      FALSE
-    }),
-    "could not all be put back"
-  )
-  expect_false(file.exists(file.path(d, "manifest.json")))
+  # Catches the message claiming the previous result is there when its manifest
+  # or one of its tables no longer is.
+  for (lost in c("manifest", "tested")) {
+    d <- old_result_folder()
+    expect_error(
+      overwrite_with(.fora_reference(pvalue = 1), d, function(n, from, to, real) {
+        if (n != 5L) return(real(from, to))
+        unlink(temporary_file(d, paste0(".writeRich-old-", lost)))
+        FALSE
+      }),
+      "could not all be put back", info = lost
+    )
+    expect_false(file.exists(file.path(d, "manifest.json")), info = lost)
+  }
 })
 
 test_that("an interrupt during the swap waits until the swap is finished", {
@@ -278,6 +280,13 @@ test_that("an interrupt during the swap waits until the swap is finished", {
     start <- Sys.time()
     while (as.numeric(Sys.time() - start, units = "secs") < 0.1) NULL
   }
+  # A process started with SIGINT ignored, such as a background job of a
+  # non-interactive shell, cannot be interrupted at all.
+  skip_if_not(tryCatch({
+    tools::pskill(Sys.getpid(), tools::SIGINT)
+    wait()
+    FALSE
+  }, interrupt = function(e) TRUE), "SIGINT is ignored in this process")
   new <- .fora_reference(pvalue = 1)
   second <- as_read(new)
   d <- old_result_folder()

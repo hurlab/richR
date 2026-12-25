@@ -108,6 +108,9 @@ plot function, the drawn count \code{k}, the reported count \code{n} and
 the rule), \code{tables} and \code{checksums} (the SHA-256 of every file
 under \code{tables/} and \code{results/} and of \code{rerun.R}). The
 generation time is the only value that depends on when the call ran.
+
+When a file of a new report cannot be written completely, the call stops and
+removes what it wrote; \code{path} itself stays.
 }
 
 \section{Report}{
@@ -186,10 +189,18 @@ An existing non-empty \code{path} is left unchanged and the call stops,
 unless \code{overwrite = TRUE} and \code{path} holds a report folder; then
 exactly \code{report.html}, \code{manifest.json}, \code{rerun.R},
 \code{results/} and \code{tables/} are replaced and every other file in
-\code{path} is kept. Replacement is not transactional: if removal fails,
-some old files may already be gone. A retry needs the original results
-or an intact report folder; a partly removed report cannot serve as its
-own rerun source.
+\code{path} is kept. The new report is first written completely in a
+temporary folder inside \code{path}, so when a write fails the previous
+report is still there unchanged. The new entries then take the place of the
+old ones; if that step fails the old entries are put back, and when that
+fails too the error names the temporary folder that holds them. If R is
+killed during that step and \code{path} has no \code{manifest.json}, the
+previous entries that were already moved are in a folder whose name starts
+\code{.richReport-old-}. For each of them, first delete the entry of the
+same name in \code{path}, if there is one, then move it back. Once
+\code{path} holds a report again, delete any folders starting
+\code{.richReport-} left in it; a later call never removes, restores or
+reads them.
 }
 
 \examples{

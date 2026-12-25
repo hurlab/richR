@@ -33,7 +33,9 @@
 #' @param width Plot width in inches (default: 10)
 #' @param height Plot height in inches (default: 6)
 #'
-#' @return A combined ggplot object (via \code{cowplot::plot_grid})
+#' @return A combined ggplot object, assembled with \code{cowplot::ggdraw} when
+#'   the set-size panel is shown (\code{set.size.show = TRUE}, the default) and
+#'   with \code{cowplot::plot_grid} otherwise.
 #'
 #' @importFrom ggplot2 ggplot aes geom_bar geom_point geom_segment geom_text
 #'   coord_flip element_blank element_text labs margin scale_color_identity

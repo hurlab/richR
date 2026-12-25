@@ -31,7 +31,9 @@
 #' \code{group_by()} leaves in \code{@result}; convert it with
 #' \code{x@result <- as.data.frame(x@result)}), on an \code{@result} without
 #' its identifier column (\code{Annot} or \code{pathway}) or \code{Term}, and
-#' on an existing non-empty \code{path}. With \code{overwrite = TRUE} only a
+#' on an existing non-empty \code{path}. When a file of a new result cannot be
+#' written completely, the call stops and removes the files it wrote; the folder
+#' itself stays. With \code{overwrite = TRUE} only a
 #' folder previously written by \code{writeRich()} is replaced; its table files
 #' and manifest are replaced or removed, nothing else. Every new file is first
 #' written completely under a temporary name in the folder, so when a write
@@ -75,9 +77,7 @@ writeRich <- function(x, path, overwrite = FALSE) {
     }
     .rich_io_replace(files, path)
   } else {
-    if (!dir.exists(path)) dir.create(path, recursive = TRUE)
-    ## The manifest goes last: a folder without one is never read as a result.
-    for (f in names(files)) .rich_io_write_lines(files[[f]], file.path(path, f))
+    .rich_io_create(files, path)
   }
   invisible(supplied_path)
 }
@@ -273,7 +273,7 @@ writeRich <- function(x, path, overwrite = FALSE) {
 ## without a manifest is never read, so no mix of old and new tables ever is.
 .rich_io_replace <- function(files, path) {
   old <- file.path(path, .rich_io_known_files)
-  old <- old[file.exists(old)]
+  old <- old[.rich_io_present(old)]
   folder <- old[dir.exists(old)]
   if (length(folder)) {
     stop(sprintf(paste("writeRich(): could not remove the old files in folder",
@@ -291,25 +291,20 @@ writeRich <- function(x, path, overwrite = FALSE) {
 
   ## Interrupts wait until the renames and what follows them are done.
   suspendInterrupts({
-    aside <- TRUE
-    for (i in seq_along(old)) aside <- aside && .rich_io_rename(old[i], kept[i])
-    ok <- aside
-    for (i in seq_along(new)) ok <- ok && .rich_io_rename(staged[i], new[i])
-    if (!ok) {
-      restored <- .rich_io_restore(new, kept, old, aside)
-    } else if (unlink(kept, expand = FALSE) != 0L) {
+    status <- .rich_io_swap(staged, new, old, kept)
+    if (status == "done" && unlink(kept, expand = FALSE) != 0L) {
       warning("writeRich(): the new result was written, but old files ",
               "'.writeRich-old-*' could not be removed from folder '", path,
               "'.", call. = FALSE)
     }
   })
-  if (!ok) {
-    if (restored) {
+  if (status != "done") {
+    if (status == "restored") {
       stop(sprintf(paste("writeRich(): could not replace the result in folder",
                          "'%s'; the previous result is unchanged."), path),
            call. = FALSE)
     }
-    left <- basename(kept[file.exists(kept)])
+    left <- basename(kept[.rich_io_present(kept)])
     stop(sprintf(paste("writeRich(): could not replace the result in folder",
                        "'%s', and the previous files could not all be put back.",
                        "Check the folder before using it."), path),
@@ -326,16 +321,11 @@ writeRich <- function(x, path, overwrite = FALSE) {
   }
 }
 
-## Write one file and make sure all of it is on disk. A full disk does not make
-## writeLines() fail: it shows as a warning from close() or only as a short file.
-.rich_io_stage <- function(lines, file, path) {
+## Write one file and make sure all of it is on disk; NULL when it is, else what
+## went wrong. A full disk does not make writeLines() fail: it shows as a warning
+## from close() or only as a short file.
+.rich_io_write_checked <- function(lines, file) {
   problem <- NULL
-  failed <- function(e) {
-    stop(sprintf(paste("writeRich(): could not write the new files in folder",
-                       "'%s'; the previous result is unchanged. %s"), path,
-                 paste(c(problem, conditionMessage(e)), collapse = "; ")),
-         call. = FALSE)
-  }
   tryCatch({
     withCallingHandlers(.rich_io_write_lines(lines, file), warning = function(w) {
       problem <<- conditionMessage(w)
@@ -345,7 +335,63 @@ writeRich <- function(x, path, overwrite = FALSE) {
     if (!is.null(problem) || !isTRUE(file.size(file) == bytes)) {
       stop("A file was not written completely.")
     }
-  }, error = failed)
+    NULL
+  }, error = function(e) paste(c(problem, conditionMessage(e)), collapse = "; "))
+}
+
+## One new file of an overwrite, under its temporary name.
+.rich_io_stage <- function(lines, file, path) {
+  problem <- .rich_io_write_checked(lines, file)
+  if (!is.null(problem)) {
+    stop(sprintf(paste("writeRich(): could not write the new files in folder",
+                       "'%s'; the previous result is unchanged. %s"), path,
+                 problem), call. = FALSE)
+  }
+}
+
+## Whether writing `file` makes or cuts off a file, which a clean-up may then
+## delete. One that is already there and cannot be opened is not the call's.
+.rich_io_can_write <- function(file) {
+  !file.exists(file) || (!dir.exists(file) && file.access(file, 2L) == 0L)
+}
+
+## A first write, into a new or empty folder. The manifest goes last: a folder
+## without one is never read as a result. When the call does not finish, the
+## files it began are removed, and nothing else.
+.rich_io_create <- function(files, path) {
+  if (!dir.exists(path)) dir.create(path, recursive = TRUE)
+  begun <- character(0)
+  on.exit(.rich_io_remove(begun))
+  for (f in names(files)) {
+    target <- file.path(path, f)
+    if (.rich_io_can_write(target)) begun <- c(begun, target)
+    problem <- .rich_io_write_checked(files[[f]], target)
+    if (!is.null(problem)) {
+      .rich_io_remove(begun)
+      left <- basename(begun[file.exists(begun)])
+      stop(sprintf("writeRich(): could not write the result in folder '%s'; %s. %s",
+                   path,
+                   if (length(left)) {
+                     paste0("these files it began could not be removed: ",
+                            paste(left, collapse = ", "),
+                            ". Delete them before using the folder")
+                   } else "no file of this call is left there",
+                   problem), call. = FALSE)
+    }
+  }
+  begun <- character(0)
+}
+
+## Move the `old` entries to `kept`, then the `staged` ones to `new`; both lists
+## have the manifest where it must be: first in `old`, last in `new`. "done",
+## or after a failed rename "restored" (the old entries are back) or "broken".
+.rich_io_swap <- function(staged, new, old, kept, remove = .rich_io_remove) {
+  aside <- TRUE
+  for (i in seq_along(old)) aside <- aside && .rich_io_rename(old[i], kept[i])
+  ok <- aside
+  for (i in seq_along(new)) ok <- ok && .rich_io_rename(staged[i], new[i])
+  if (ok) return("done")
+  if (.rich_io_restore(new, kept, old, aside, remove)) "restored" else "broken"
 }
 
 ## Undo a part-done replacement. `aside` says every old file was moved away;
@@ -353,22 +399,29 @@ writeRich <- function(x, path, overwrite = FALSE) {
 ## deleted. No old file goes back while a new one is still there, and the old
 ## manifest only when every old table is back, so the folder is never readable
 ## with a mix. TRUE when every old file is seen under its own name again.
-.rich_io_restore <- function(new, kept, old, aside) {
+.rich_io_restore <- function(new, kept, old, aside, remove) {
   if (aside) {
-    .rich_io_remove(new[file.exists(new)])
-    if (any(file.exists(new))) return(FALSE)
+    remove(new[.rich_io_present(new)])
+    if (any(.rich_io_present(new))) return(FALSE)
   }
   ## old[1] is the manifest, so it comes last here.
   for (i in rev(seq_along(old))) {
-    if (file.exists(kept[i]) && (i > 1L || all(file.exists(old[-1L])))) {
+    if (.rich_io_present(kept[i]) && (i > 1L || all(.rich_io_present(old[-1L])))) {
       .rich_io_rename(kept[i], old[i])
     }
   }
-  all(file.exists(old)) && !any(file.exists(kept))
+  all(.rich_io_present(old)) && !any(.rich_io_present(kept))
 }
 
-## The rollback's delete, apart so a test can make it fail.
+## The delete of a clean-up or a rollback, apart so a test can make it fail.
 .rich_io_remove <- function(files) unlink(files, expand = FALSE)
+
+## Whether something is at each path. A relative link that was moved elsewhere
+## no longer resolves, so file.exists() alone would take it for gone.
+.rich_io_present <- function(paths) {
+  link <- Sys.readlink(paths)
+  file.exists(paths) | (!is.na(link) & nzchar(link))
+}
 
 ## file.rename() as TRUE or FALSE, so a failure is handled rather than warned.
 .rich_io_rename <- function(from, to) {
@@ -382,6 +435,11 @@ writeRich <- function(x, path, overwrite = FALSE) {
   if (!dir.exists(path)) {
     stop(sprintf("writeRich(): '%s' exists and is not a folder.", path),
          call. = FALSE)
+  }
+  ## list.files() gives nothing for a folder that cannot be read, too.
+  if (file.access(path, 4L) != 0L) {
+    stop(sprintf("writeRich(): folder '%s' cannot be read; it is left unchanged.",
+                 path), call. = FALSE)
   }
   if (!length(list.files(path, all.files = TRUE, no.. = TRUE))) return(FALSE)
   if (!overwrite) {

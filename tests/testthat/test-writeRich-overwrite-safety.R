@@ -310,3 +310,209 @@ test_that("an interrupt during the swap waits until the swap is finished", {
                    c("detail.tsv", "keep.txt", "manifest.json", "result.tsv",
                      "tested.tsv"))
 })
+
+# The first write, into a new or empty folder.
+
+# Write `x` into `d` while the `nth` file write is replaced by `broken`.
+write_with_broken_write <- function(x, d, nth, broken,
+                                    remove = richR:::.rich_io_remove) {
+  write_lines <- richR:::.rich_io_write_lines
+  count <- 0L
+  testthat::with_mocked_bindings(
+    writeRich(x, d),
+    .rich_io_write_lines = function(lines, file) {
+      count <<- count + 1L
+      if (count == nth) broken(write_lines, lines, file) else write_lines(lines, file)
+    },
+    .rich_io_remove = remove,
+    .package = "richR"
+  )
+}
+
+test_that("a first write that is not complete stops and leaves no result", {
+  # Catches a truncated table or manifest being accepted, with only a warning or
+  # nothing, and partial files being left in the folder.
+  # result.tsv, tested.tsv, detail.tsv, manifest.json
+  for (kind in names(broken_writes)) {
+    for (nth in 1:4) {
+      info <- paste(kind, "write", nth)
+      d <- tempfile("rich-io-first-")
+      expect_error(
+        write_with_broken_write(.fora_reference(), d, nth, broken_writes[[kind]]),
+        "writeRich\\(\\): could not write.*no file of this call is left",
+        info = info)
+      expect_identical(list.files(d, all.files = TRUE, no.. = TRUE),
+                       character(0), info = info)
+      expect_error(readRich(d), "readRich", info = info)
+    }
+  }
+})
+
+test_that("a failed first write removes only what it wrote", {
+  # Catches the clean-up removing the folder the caller made, or a file that
+  # appeared in it while the result was being written.
+  d <- tempfile("rich-io-first-")
+  dir.create(d)
+  expect_error(
+    write_with_broken_write(.fora_reference(), d, 2L,
+                            function(write_lines, lines, file) {
+      writeLines("user notes", file.path(d, "keep.txt"))
+      broken_writes$silent(write_lines, lines, file)
+    }),
+    "writeRich"
+  )
+  expect_true(dir.exists(d))
+  expect_identical(list.files(d, all.files = TRUE, no.. = TRUE), "keep.txt")
+  expect_identical(readLines(file.path(d, "keep.txt")), "user notes")
+})
+
+test_that("an interrupted first write leaves no partial files", {
+  # Catches the clean-up running only for errors: an interrupt is not one, and a
+  # truncated table would stay behind.
+  d <- tempfile("rich-io-first-")
+  seen <- tryCatch(
+    write_with_broken_write(.fora_reference(), d, 2L,
+                            function(write_lines, lines, file) {
+      write_lines(lines[1L], file)
+      signalCondition(structure(list(), class = c("interrupt", "condition")))
+    }),
+    interrupt = function(e) "interrupted"
+  )
+  expect_identical(seen, "interrupted")
+  expect_identical(list.files(d, all.files = TRUE, no.. = TRUE), character(0))
+})
+
+test_that("a first write that cannot be cleaned up names the files left", {
+  # Catches the message claiming the folder is clean when it is not.
+  d <- tempfile("rich-io-first-")
+  message <- tryCatch(
+    write_with_broken_write(.fora_reference(), d, 2L, broken_writes$silent,
+                            remove = function(files) 1L),
+    error = conditionMessage
+  )
+  expect_match(message, "could not be removed: result.tsv, tested.tsv")
+  expect_false(grepl("no file of this call", message))
+  expect_false(file.exists(file.path(d, "manifest.json")))
+})
+
+test_that("a first write of non-ASCII text succeeds quietly", {
+  # Catches the written-completely check counting characters, not bytes.
+  x <- .fora_reference()
+  x@result$Term <- rep_len(c("caf\u00e9 \u03b2-oxidation", "\u65e5\u672c"),
+                           nrow(x@result))
+  d <- tempfile("rich-io-first-")
+  expect_no_condition(out <- withVisible(writeRich(x, d)))
+  expect_identical(out, list(value = d, visible = FALSE))
+  expect_identical(readRich(d)@result$Term, x@result$Term)
+})
+
+test_that("a failed first write keeps a file it could not open", {
+  # Catches the clean-up deleting a file the call never opened: here one that
+  # appears, read-only, while the result is being written.
+  skip_on_os("windows")
+  probe <- tempfile("rich-io-probe-")
+  writeLines("x", probe)
+  Sys.chmod(probe, "0444")
+  skip_if(file.access(probe, 2L) == 0L, "file permissions are not enforced")
+
+  # Another file appears under the name of the second one the call writes.
+  appears <- function(d, mode, then) {
+    function(write_lines, lines, file) {
+      other <- file.path(d, "tested.tsv")
+      writeLines("mine", other)
+      Sys.chmod(other, mode)
+      then(write_lines, lines, file)
+    }
+  }
+  whole <- function(write_lines, lines, file) write_lines(lines, file)
+
+  d <- tempfile("rich-io-first-")
+  expect_error(
+    write_with_broken_write(.fora_reference(), d, 1L,
+                            appears(d, "0444", whole)),
+    "could not write the result.*no file of this call is left")
+  expect_identical(list.files(d, all.files = TRUE, no.. = TRUE), "tested.tsv")
+  expect_identical(readLines(file.path(d, "tested.tsv")), "mine")
+
+  # A file the call did open is cut off by then, and still goes.
+  d <- tempfile("rich-io-first-")
+  write_lines <- richR:::.rich_io_write_lines
+  count <- 0L
+  expect_error(
+    testthat::with_mocked_bindings(
+      writeRich(.fora_reference(), d),
+      .rich_io_write_lines = function(lines, file) {
+        count <<- count + 1L
+        if (count == 1L) {
+          appears(d, "0644", whole)(write_lines, lines, file)
+        } else {
+          broken_writes$silent(write_lines, lines, file)
+        }
+      },
+      .package = "richR"
+    ),
+    "no file of this call is left"
+  )
+  expect_identical(list.files(d, all.files = TRUE, no.. = TRUE), character(0))
+})
+
+test_that("a folder that cannot be listed is refused", {
+  # Catches it being taken for empty, and a file in it written over.
+  skip_on_os("windows")
+  d <- tempfile("rich-io-unlisted-")
+  dir.create(d)
+  table <- file.path(d, "result.tsv")
+  writeLines("mine", table)
+  Sys.chmod(d, "0333")
+  on.exit(Sys.chmod(d, "0755"))
+  skip_if(file.access(d, 4L) == 0L, "file permissions are not enforced")
+
+  for (overwrite in c(FALSE, TRUE)) {
+    expect_error(writeRich(.fora_reference(), d, overwrite = overwrite),
+                 "writeRich\\(\\): folder '.*' cannot be read",
+                 info = paste("overwrite", overwrite))
+  }
+  Sys.chmod(d, "0755")
+  expect_identical(list.files(d, all.files = TRUE, no.. = TRUE), "result.tsv")
+  expect_identical(readLines(table), "mine")
+})
+
+test_that("a link that was already broken is kept when the overwrite fails", {
+  # Catches it being left out of the old files, then deleted as a new one.
+  skip_on_os("windows")
+  new <- .fora_reference(pvalue = 1)
+  target <- file.path(tempdir(), "not-mounted", "tested.tsv")
+  broken <- function() {
+    d <- old_result_folder()
+    unlink(file.path(d, "tested.tsv"))
+    file.symlink(target, file.path(d, "tested.tsv"))
+    d
+  }
+  # Four old files are moved aside, then four new ones in.
+  for (nth in 1:8) {
+    info <- paste("rename", nth)
+    d <- broken()
+    before <- folder_state(d)
+    message <- tryCatch({
+      overwrite_with_failing_rename(new, d, function(n) n == nth)
+      "no error"
+    }, error = conditionMessage)
+    expect_match(message, "previous result is unchanged", info = info)
+    expect_identical(Sys.readlink(file.path(d, "tested.tsv")), target,
+                     info = info)
+    expect_identical(folder_state(d), before, info = info)
+  }
+  # When nothing can be moved back, the link is named with the other old files.
+  expect_error(
+    overwrite_with_failing_rename(new, broken(), function(n) n >= 5L),
+    "[.]writeRich-old-tested[.]tsv-")
+  # A successful overwrite puts the new file in the link's place.
+  d <- broken()
+  expect_no_warning(writeRich(new, d, overwrite = TRUE))
+  expect_identical(Sys.readlink(file.path(d, "tested.tsv")), "")
+  expect_identical(sort(list.files(d, all.files = TRUE, no.. = TRUE)),
+                   c("detail.tsv", "keep.txt", "manifest.json", "result.tsv",
+                     "tested.tsv"))
+  expect_identical(readRich(d), as_read(new))
+  expect_false(file.exists(target))
+})

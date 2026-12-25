@@ -104,7 +104,9 @@ Or a single number to scale all uniformly.}
 \item{height}{Plot height in inches (default: 6)}
 }
 \value{
-A combined ggplot object (via \code{cowplot::plot_grid})
+A combined ggplot object, assembled with \code{cowplot::ggdraw} when
+  the set-size panel is shown (\code{set.size.show = TRUE}, the default) and
+  with \code{cowplot::plot_grid} otherwise.
 }
 \description{
 Creates an UpSet-style plot from named gene lists, built entirely with ggplot2.

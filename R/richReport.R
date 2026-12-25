@@ -64,6 +64,9 @@
 #' under \code{tables/} and \code{results/} and of \code{rerun.R}). The
 #' generation time is the only value that depends on when the call ran.
 #'
+#' When a file of a new report cannot be written completely, the call stops and
+#' removes what it wrote; \code{path} itself stays.
+#'
 #' @section Report:
 #' \code{report.html} is one file without scripts, external resources or
 #' network access: styles are inline and figures are embedded PNG images.
@@ -133,10 +136,18 @@
 #' unless \code{overwrite = TRUE} and \code{path} holds a report folder; then
 #' exactly \code{report.html}, \code{manifest.json}, \code{rerun.R},
 #' \code{results/} and \code{tables/} are replaced and every other file in
-#' \code{path} is kept. Replacement is not transactional: if removal fails,
-#' some old files may already be gone. A retry needs the original results
-#' or an intact report folder; a partly removed report cannot serve as its
-#' own rerun source.
+#' \code{path} is kept. The new report is first written completely in a
+#' temporary folder inside \code{path}, so when a write fails the previous
+#' report is still there unchanged. The new entries then take the place of the
+#' old ones; if that step fails the old entries are put back, and when that
+#' fails too the error names the temporary folder that holds them. If R is
+#' killed during that step and \code{path} has no \code{manifest.json}, the
+#' previous entries that were already moved are in a folder whose name starts
+#' \code{.richReport-old-}. For each of them, first delete the entry of the
+#' same name in \code{path}, if there is one, then move it back. Once
+#' \code{path} holds a report again, delete any folders starting
+#' \code{.richReport-} left in it; a later call never removes, restores or
+#' reads them.
 #'
 #' @param x results, \code{writeRich()} folders or a report folder; see
 #'   Inputs.
@@ -496,11 +507,16 @@ richReport <- function(x, path, themes = NULL, stats = NULL, sensitivity = NULL,
   list(files = files, html = html, manifest = manifest)
 }
 
-## Write a planned folder; the manifest goes last.
+## Write a planned folder, or replace the report in it.
 .report_write <- function(plan, path, overwrite) {
   if (file.exists(path)) {
     if (!dir.exists(path)) {
       stop(sprintf("richReport(): '%s' exists and is not a folder.", path), call. = FALSE)
+    }
+    ## list.files() gives nothing for a folder that cannot be read, too.
+    if (file.access(path, 4L) != 0L) {
+      stop(sprintf("richReport(): folder '%s' cannot be read; it is left unchanged.",
+                   path), call. = FALSE)
     }
     if (length(list.files(path, all.files = TRUE, no.. = TRUE))) {
       if (!overwrite) {
@@ -513,34 +529,137 @@ richReport <- function(x, path, themes = NULL, stats = NULL, sensitivity = NULL,
                            "(no manifest.json naming format '%s'); it is left unchanged."),
                      path, .report_format), call. = FALSE)
       }
-      # Keep the identifying manifest until the other entries are removed,
-      # so a failed removal leaves the identifying manifest in place.
-      # A retry still needs intact inputs; the old report may be incomplete.
-      for (entry in .report_known) {
-        if (file.access(path, 2L) != 0L ||
-            unlink(file.path(path, entry), recursive = TRUE, expand = FALSE) != 0L) {
-          stop(sprintf("richReport(): could not remove the old report entries in '%s'.", path),
-               call. = FALSE)
-        }
+      return(.report_replace(plan, path))
+    }
+  }
+  .report_create(plan, path)
+}
+
+## A first write, into a new or empty folder. When the call does not finish, the
+## files it began are removed, and then the subfolders that leaves empty; `path`
+## itself stays.
+.report_create <- function(plan, path) {
+  dir.create(path, recursive = TRUE, showWarnings = FALSE)
+  begun <- character(0)
+  done <- FALSE
+  clean <- function() {
+    .rich_io_remove(file.path(path, begun))
+    ## "results/group_<i>" and "tables", then "results".
+    folders <- dirname(names(plan$files))
+    folders <- setdiff(c(folders, dirname(folders)), ".")
+    for (folder in file.path(path, folders[order(nchar(folders), decreasing = TRUE)])) {
+      if (!length(list.files(folder, all.files = TRUE, no.. = TRUE))) {
+        unlink(folder, recursive = TRUE, expand = FALSE)
       }
     }
   }
-  dir.create(path, recursive = TRUE, showWarnings = FALSE)
-  for (f in names(plan$files)) {
-    target <- file.path(path, f)
-    dir.create(dirname(target), recursive = TRUE, showWarnings = FALSE)
-    .rich_io_write_lines(plan$files[[f]], target)
-  }
-  .rich_io_write_lines(plan$html, file.path(path, "report.html"))
-  m <- plan$manifest
-  m$checksums <- lapply(stats::setNames(nm = names(plan$files)), function(f) {
-    digest::digest(file = file.path(path, f), algo = "sha256")
+  on.exit(if (!done) clean())
+  .report_fill(plan, path, function(lines, file) {
+    if (.rich_io_can_write(file)) {
+      begun <<- c(begun, substring(file, nchar(path) + 2L))
+    }
+    problem <- .rich_io_write_checked(lines, file)
+    if (!is.null(problem)) {
+      clean()
+      left <- begun[file.exists(file.path(path, begun))]
+      stop(sprintf("richReport(): could not write the report in folder '%s'; %s. %s",
+                   path,
+                   if (length(left)) {
+                     paste0("these files it began could not be removed: ",
+                            paste(left, collapse = ", "),
+                            ". Delete them before using the folder")
+                   } else "no file of this call is left there",
+                   problem), call. = FALSE)
+    }
   })
-  .rich_io_write_lines(as.character(jsonlite::toJSON(
-    m, auto_unbox = TRUE, null = "null", digits = I(17), pretty = TRUE,
-    json_verbatim = TRUE)), file.path(path, "manifest.json"))
+  done <- TRUE
   invisible(path)
 }
+
+## Write every file of a plan under `dir` with `write`; the manifest goes last.
+.report_fill <- function(plan, dir, write) {
+  ## A group's manifest.json is what makes its folder read as a result, so those
+  ## are written after all the tables.
+  last <- basename(names(plan$files)) == "manifest.json"
+  for (f in names(plan$files)[order(last)]) {
+    target <- file.path(dir, f)
+    dir.create(dirname(target), recursive = TRUE, showWarnings = FALSE)
+    write(plan$files[[f]], target)
+  }
+  write(plan$html, file.path(dir, "report.html"))
+  m <- plan$manifest
+  m$checksums <- lapply(stats::setNames(nm = names(plan$files)), function(f) {
+    digest::digest(file = file.path(dir, f), algo = "sha256")
+  })
+  write(as.character(jsonlite::toJSON(
+    m, auto_unbox = TRUE, null = "null", digits = I(17), pretty = TRUE,
+    json_verbatim = TRUE)), file.path(dir, "manifest.json"))
+}
+
+## Replace the report in `path`. The new one is first written completely in a
+## temporary folder inside `path` (so on the same file system); only then are
+## the old entries moved aside, manifest first, and the new ones moved in,
+## manifest last. A folder without a manifest is not a report, so no mix of old
+## and new files ever is.
+.report_replace <- function(plan, path) {
+  old <- file.path(path, c("manifest.json", setdiff(.report_known, "manifest.json")))
+  old <- old[.rich_io_present(old)]
+  ## A folder that cannot be emptied could still be moved aside, never deleted.
+  if (file.access(path, 2L) != 0L ||
+      any(file.access(list.dirs(old[dir.exists(old)]), 2L) != 0L)) {
+    stop(sprintf("richReport(): could not remove the old report entries in '%s'.", path),
+         call. = FALSE)
+  }
+  staging <- tempfile(".richReport-new-", path)
+  aside <- tempfile(".richReport-old-", path)
+  discard <- function(folder) {
+    if (.report_remove(folder) != 0L) {
+      warning("richReport(): the temporary folder '", basename(folder),
+              "' could not be removed from folder '", path, "'.", call. = FALSE)
+    }
+  }
+  on.exit(discard(staging))
+  .report_fill(plan, staging, function(lines, file) {
+    problem <- .rich_io_write_checked(lines, file)
+    if (!is.null(problem)) {
+      stop(sprintf(paste("richReport(): could not write the new report in folder",
+                         "'%s'; the previous report is unchanged. %s"), path, problem),
+           call. = FALSE)
+    }
+  })
+
+  top <- c(sub("/.*", "", names(plan$files)), "report.html", "manifest.json")
+  entries <- .report_known[.report_known %in% top]
+  kept <- file.path(aside, basename(old))
+  ## Interrupts wait until the renames and what follows them are done.
+  suspendInterrupts({
+    dir.create(aside, showWarnings = FALSE)
+    status <- .rich_io_swap(file.path(staging, entries), file.path(path, entries),
+                            old, kept, .report_remove)
+    if (status != "broken") discard(aside)
+    .report_remove(staging)  # here too, so an interrupt cannot leave it
+  })
+  if (status == "restored") {
+    stop(sprintf(paste("richReport(): could not replace the report in folder '%s';",
+                       "the previous report is unchanged."), path), call. = FALSE)
+  }
+  if (status == "broken") {
+    left <- basename(kept[.rich_io_present(kept)])
+    stop(sprintf(paste("richReport(): could not replace the report in folder '%s',",
+                       "and the previous report could not all be put back. Check",
+                       "the folder before using it."), path),
+         if (length(left)) {
+           paste0(" Previous entries in its temporary folder '", basename(aside),
+                  "': ", paste(left, collapse = ", "), ". To recover, for each of ",
+                  "them first delete the entry of the same name in the folder, if ",
+                  "there is one, then move it back.")
+         }, call. = FALSE)
+  }
+  invisible(path)
+}
+
+## The deletes of an overwrite, apart so a test can make them fail.
+.report_remove <- function(paths) unlink(paths, recursive = TRUE, expand = FALSE)
 
 ## A report folder read back as a plan: checksums verified, groups restored,
 ## themes rebuilt and checked, nothing written.

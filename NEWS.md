@@ -11,6 +11,9 @@
   now written completely before the old ones are replaced, and an overwrite that
   hits a full disk stops with an error. If R is killed while the files are being
   swapped, the old ones must still be restored by hand (see `?writeRich`).
+- `writeRich()` into a new or empty folder could return normally after a
+  truncated write, such as on a full disk. It now stops with an error and
+  removes the files it wrote.
 
 ## Version 0.2.1 (2026-11-06)
 

@@ -31,7 +31,9 @@
 #' \code{group_by()} leaves in \code{@result}; convert it with
 #' \code{x@result <- as.data.frame(x@result)}), on an \code{@result} without
 #' its identifier column (\code{Annot} or \code{pathway}) or \code{Term}, and
-#' on an existing non-empty \code{path}. With \code{overwrite = TRUE} only a
+#' on an existing non-empty \code{path}. When a file of a new result cannot be
+#' written completely, the call stops and removes the files it wrote; the folder
+#' itself stays. With \code{overwrite = TRUE} only a
 #' folder previously written by \code{writeRich()} is replaced; its table files
 #' and manifest are replaced or removed, nothing else. Every new file is first
 #' written completely under a temporary name in the folder, so when a write
@@ -75,9 +77,7 @@ writeRich <- function(x, path, overwrite = FALSE) {
     }
     .rich_io_replace(files, path)
   } else {
-    if (!dir.exists(path)) dir.create(path, recursive = TRUE)
-    ## The manifest goes last: a folder without one is never read as a result.
-    for (f in names(files)) .rich_io_write_lines(files[[f]], file.path(path, f))
+    .rich_io_create(files, path)
   }
   invisible(supplied_path)
 }
@@ -326,16 +326,11 @@ writeRich <- function(x, path, overwrite = FALSE) {
   }
 }
 
-## Write one file and make sure all of it is on disk. A full disk does not make
-## writeLines() fail: it shows as a warning from close() or only as a short file.
-.rich_io_stage <- function(lines, file, path) {
+## Write one file and make sure all of it is on disk; NULL when it is, else what
+## went wrong. A full disk does not make writeLines() fail: it shows as a warning
+## from close() or only as a short file.
+.rich_io_write_checked <- function(lines, file) {
   problem <- NULL
-  failed <- function(e) {
-    stop(sprintf(paste("writeRich(): could not write the new files in folder",
-                       "'%s'; the previous result is unchanged. %s"), path,
-                 paste(c(problem, conditionMessage(e)), collapse = "; ")),
-         call. = FALSE)
-  }
   tryCatch({
     withCallingHandlers(.rich_io_write_lines(lines, file), warning = function(w) {
       problem <<- conditionMessage(w)
@@ -345,7 +340,44 @@ writeRich <- function(x, path, overwrite = FALSE) {
     if (!is.null(problem) || !isTRUE(file.size(file) == bytes)) {
       stop("A file was not written completely.")
     }
-  }, error = failed)
+    NULL
+  }, error = function(e) paste(c(problem, conditionMessage(e)), collapse = "; "))
+}
+
+## One new file of an overwrite, under its temporary name.
+.rich_io_stage <- function(lines, file, path) {
+  problem <- .rich_io_write_checked(lines, file)
+  if (!is.null(problem)) {
+    stop(sprintf(paste("writeRich(): could not write the new files in folder",
+                       "'%s'; the previous result is unchanged. %s"), path,
+                 problem), call. = FALSE)
+  }
+}
+
+## A first write, into a new or empty folder. The manifest goes last: a folder
+## without one is never read as a result. When the call does not finish, the
+## files it began are removed, and nothing else.
+.rich_io_create <- function(files, path) {
+  if (!dir.exists(path)) dir.create(path, recursive = TRUE)
+  begun <- character(0)
+  on.exit(.rich_io_remove(begun))
+  for (f in names(files)) {
+    begun <- c(begun, file.path(path, f))
+    problem <- .rich_io_write_checked(files[[f]], file.path(path, f))
+    if (!is.null(problem)) {
+      .rich_io_remove(begun)
+      left <- basename(begun[file.exists(begun)])
+      stop(sprintf("writeRich(): could not write the result in folder '%s'; %s. %s",
+                   path,
+                   if (length(left)) {
+                     paste0("these files it began could not be removed: ",
+                            paste(left, collapse = ", "),
+                            ". Delete them before using the folder")
+                   } else "no file of this call is left there",
+                   problem), call. = FALSE)
+    }
+  }
+  begun <- character(0)
 }
 
 ## Undo a part-done replacement. `aside` says every old file was moved away;
@@ -367,7 +399,7 @@ writeRich <- function(x, path, overwrite = FALSE) {
   all(file.exists(old)) && !any(file.exists(kept))
 }
 
-## The rollback's delete, apart so a test can make it fail.
+## The delete of a clean-up or a rollback, apart so a test can make it fail.
 .rich_io_remove <- function(files) unlink(files, expand = FALSE)
 
 ## file.rename() as TRUE or FALSE, so a failure is handled rather than warned.

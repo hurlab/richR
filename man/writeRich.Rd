@@ -49,7 +49,9 @@ plain \code{data.frame} (for example the \code{grouped_df} that
 \code{group_by()} leaves in \code{@result}; convert it with
 \code{x@result <- as.data.frame(x@result)}), on an \code{@result} without
 its identifier column (\code{Annot} or \code{pathway}) or \code{Term}, and
-on an existing non-empty \code{path}. With \code{overwrite = TRUE} only a
+on an existing non-empty \code{path}. When a file of a new result cannot be
+written completely, the call stops and removes the files it wrote; the folder
+itself stays. With \code{overwrite = TRUE} only a
 folder previously written by \code{writeRich()} is replaced; its table files
 and manifest are replaced or removed, nothing else. Every new file is first
 written completely under a temporary name in the folder, so when a write

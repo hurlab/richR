@@ -18,9 +18,8 @@
   new one, so a failed write lost it, and a truncated file went unnoticed. The
   new report is now written completely before the old one is replaced. A first
   report with a truncated file now also stops with an error, and the files it
-  wrote are removed. If R is
-  killed while the two are being swapped, the old one must still be restored by
-  hand (see `?richReport`).
+  wrote are removed. If R is killed while the two are being swapped, the old
+  one must still be restored by hand (see `?richReport`).
 
 ## Version 0.2.1 (2026-11-06)
 

@@ -20,6 +20,9 @@
   report with a truncated file now also stops with an error, and the files it
   wrote are removed. If R is killed while the two are being swapped, the old
   one must still be restored by hand (see `?richReport`).
+- `writeRich()` and `richReport()` took a folder that cannot be listed for an
+  empty one, and could write over files in it. They now stop and say that the
+  folder cannot be read.
 
 ## Version 0.2.1 (2026-11-06)
 

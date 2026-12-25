@@ -436,6 +436,11 @@ writeRich <- function(x, path, overwrite = FALSE) {
     stop(sprintf("writeRich(): '%s' exists and is not a folder.", path),
          call. = FALSE)
   }
+  ## list.files() gives nothing for a folder that cannot be read, too.
+  if (file.access(path, 4L) != 0L) {
+    stop(sprintf("writeRich(): folder '%s' cannot be read; it is left unchanged.",
+                 path), call. = FALSE)
+  }
   if (!length(list.files(path, all.files = TRUE, no.. = TRUE))) return(FALSE)
   if (!overwrite) {
     stop(sprintf(paste("writeRich(): folder '%s' is not empty; use",

@@ -513,6 +513,11 @@ richReport <- function(x, path, themes = NULL, stats = NULL, sensitivity = NULL,
     if (!dir.exists(path)) {
       stop(sprintf("richReport(): '%s' exists and is not a folder.", path), call. = FALSE)
     }
+    ## list.files() gives nothing for a folder that cannot be read, too.
+    if (file.access(path, 4L) != 0L) {
+      stop(sprintf("richReport(): folder '%s' cannot be read; it is left unchanged.",
+                   path), call. = FALSE)
+    }
     if (length(list.files(path, all.files = TRUE, no.. = TRUE))) {
       if (!overwrite) {
         stop(sprintf(paste("richReport(): folder '%s' is not empty; use overwrite = TRUE",

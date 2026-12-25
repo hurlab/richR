@@ -474,3 +474,36 @@ test_that("a report that stops part-way never holds a cut-off group result", {
     expect_gt(complete, 0L)
   }
 })
+
+# Move `name` of folder `d` into a sibling folder and leave a relative link to
+# it, which stops resolving once it is moved one level deeper.
+link_out <- function(d, name) {
+  store <- tempfile("report-store-", dirname(d))
+  dir.create(store)
+  file.rename(file.path(d, name), file.path(store, name))
+  target <- file.path("..", basename(store), name)
+  file.symlink(target, file.path(d, name))
+  target
+}
+
+test_that("a relative link among the old entries is put back", {
+  # Catches a link that dangles in the temporary folder being taken for gone:
+  # never moved back, and left out of the error.
+  skip_on_os("windows")
+  d <- old_report_folder()
+  target <- link_out(d, "results")
+  before <- report_state(d)
+  expect_error(overwrite_with(d, failing(function(n) n == 7L)),
+               "the previous report is unchanged")
+  expect_identical(Sys.readlink(file.path(d, "results")), target)
+  expect_identical(report_state(d), before)
+  expect_true(accepted(d))
+
+  d <- old_report_folder()
+  target <- link_out(d, "results")
+  # Nothing can be moved back, so the link stays in the temporary folder.
+  message <- tryCatch(overwrite_with(d, failing(function(n) n >= 7L)),
+                      error = conditionMessage)
+  expect_match(message, "could not all be put back")
+  expect_match(message, "'\\.richReport-old-[^']*': manifest\\.json, results, ")
+})

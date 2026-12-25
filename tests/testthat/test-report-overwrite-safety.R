@@ -513,26 +513,66 @@ test_that("a relative link among the old entries is put back", {
 })
 
 test_that("a failed first report keeps a file it could not open", {
-  # Catches the clean-up deleting a file the call never opened.
+  # Catches the clean-up deleting a file the call never opened: here one that
+  # appears, read-only, while the report is being written.
+  skip_on_os("windows")
+  probe <- tempfile("report-probe-")
+  writeLines("x", probe)
+  Sys.chmod(probe, "0444")
+  skip_if(file.access(probe, 2L) == 0L, "file permissions are not enforced")
+
+  d <- tempfile("report-first-")
+  page <- file.path(d, "report.html")
+  expect_error(
+    write_first_broken(d, 1L, function(write_lines, lines, file) {
+      writeLines("mine", page)
+      Sys.chmod(page, "0444")
+      write_lines(lines, file)
+    }),
+    "could not write the report.*no file of this call is left")
+  expect_identical(entries_in(d), "report.html")
+  expect_identical(readLines(page), "mine")
+
+  # A file the call did open is cut off by then, and still goes.
+  d <- tempfile("report-first-")
+  script <- file.path(d, "rerun.R")
+  dir.create(d)
+  write_lines <- richR:::.rich_io_write_lines
+  expect_error(
+    testthat::with_mocked_bindings(
+      richReport(.rp_fq(), d, figures = FALSE),
+      # The script appears once the folder has been found empty.
+      .report_fill = function(plan, dir, write) {
+        writeLines("mine", script)
+        write(plan$files[["rerun.R"]], script)
+      },
+      .rich_io_write_lines = function(lines, file) {
+        broken_writes$silent(write_lines, lines, file)
+      },
+      .package = "richR"
+    ),
+    "no file of this call is left"
+  )
+  expect_identical(entries_in(d), character(0))
+})
+
+test_that("a folder that cannot be listed is refused", {
+  # Catches it being taken for empty, and a file in it written over.
   skip_on_os("windows")
   d <- tempfile("report-unlisted-")
   dir.create(d)
   script <- file.path(d, "rerun.R")
   writeLines("mine", script)
-  Sys.chmod(script, "0444")
   Sys.chmod(d, "0333")
   on.exit(Sys.chmod(d, "0755"))
-  skip_if(length(list.files(d)) > 0L || file.access(script, 2L) == 0L,
-          "file permissions are not enforced")
+  skip_if(file.access(d, 4L) == 0L, "file permissions are not enforced")
 
-  expect_error(richReport(.rp_fq(), d, figures = FALSE),
-               "could not write the report.*no file of this call is left")
-  expect_true(file.exists(script))
+  for (overwrite in c(FALSE, TRUE)) {
+    expect_error(richReport(.rp_fq(), d, figures = FALSE, overwrite = overwrite),
+                 "richReport\\(\\): folder '.*' cannot be read",
+                 info = paste("overwrite", overwrite))
+  }
+  Sys.chmod(d, "0755")
+  expect_identical(list.files(d, all.files = TRUE, no.. = TRUE), "rerun.R")
   expect_identical(readLines(script), "mine")
-
-  # A file the call did open is cut off by then, and still goes.
-  Sys.chmod(script, "0644")
-  expect_error(write_first_broken(d, 1L, broken_writes$silent),
-               "no file of this call is left")
-  expect_false(file.exists(script))
 })

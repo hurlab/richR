@@ -407,29 +407,72 @@ test_that("a first write of non-ASCII text succeeds quietly", {
 })
 
 test_that("a failed first write keeps a file it could not open", {
-  # Catches the clean-up deleting a file the call never opened. A folder that
-  # cannot be listed counts as empty, so it may hold files already.
+  # Catches the clean-up deleting a file the call never opened: here one that
+  # appears, read-only, while the result is being written.
+  skip_on_os("windows")
+  probe <- tempfile("rich-io-probe-")
+  writeLines("x", probe)
+  Sys.chmod(probe, "0444")
+  skip_if(file.access(probe, 2L) == 0L, "file permissions are not enforced")
+
+  # Another file appears under the name of the second one the call writes.
+  appears <- function(d, mode, then) {
+    function(write_lines, lines, file) {
+      other <- file.path(d, "tested.tsv")
+      writeLines("mine", other)
+      Sys.chmod(other, mode)
+      then(write_lines, lines, file)
+    }
+  }
+  whole <- function(write_lines, lines, file) write_lines(lines, file)
+
+  d <- tempfile("rich-io-first-")
+  expect_error(
+    write_with_broken_write(.fora_reference(), d, 1L,
+                            appears(d, "0444", whole)),
+    "could not write the result.*no file of this call is left")
+  expect_identical(list.files(d, all.files = TRUE, no.. = TRUE), "tested.tsv")
+  expect_identical(readLines(file.path(d, "tested.tsv")), "mine")
+
+  # A file the call did open is cut off by then, and still goes.
+  d <- tempfile("rich-io-first-")
+  write_lines <- richR:::.rich_io_write_lines
+  count <- 0L
+  expect_error(
+    testthat::with_mocked_bindings(
+      writeRich(.fora_reference(), d),
+      .rich_io_write_lines = function(lines, file) {
+        count <<- count + 1L
+        if (count == 1L) {
+          appears(d, "0644", whole)(write_lines, lines, file)
+        } else {
+          broken_writes$silent(write_lines, lines, file)
+        }
+      },
+      .package = "richR"
+    ),
+    "no file of this call is left"
+  )
+  expect_identical(list.files(d, all.files = TRUE, no.. = TRUE), character(0))
+})
+
+test_that("a folder that cannot be listed is refused", {
+  # Catches it being taken for empty, and a file in it written over.
   skip_on_os("windows")
   d <- tempfile("rich-io-unlisted-")
   dir.create(d)
   table <- file.path(d, "result.tsv")
   writeLines("mine", table)
-  Sys.chmod(table, "0444")
   Sys.chmod(d, "0333")
   on.exit(Sys.chmod(d, "0755"))
-  skip_if(length(list.files(d)) > 0L || file.access(table, 2L) == 0L,
-          "file permissions are not enforced")
+  skip_if(file.access(d, 4L) == 0L, "file permissions are not enforced")
 
-  expect_error(writeRich(.fora_reference(), d),
-               "could not write the result.*no file of this call is left")
-  expect_true(file.exists(table))
+  for (overwrite in c(FALSE, TRUE)) {
+    expect_error(writeRich(.fora_reference(), d, overwrite = overwrite),
+                 "writeRich\\(\\): folder '.*' cannot be read",
+                 info = paste("overwrite", overwrite))
+  }
+  Sys.chmod(d, "0755")
+  expect_identical(list.files(d, all.files = TRUE, no.. = TRUE), "result.tsv")
   expect_identical(readLines(table), "mine")
-
-  # A file the call did open is cut off by then, and still goes.
-  Sys.chmod(table, "0644")
-  expect_error(
-    write_with_broken_write(.fora_reference(), d, 1L, broken_writes$silent),
-    "no file of this call is left"
-  )
-  expect_false(file.exists(table))
 })

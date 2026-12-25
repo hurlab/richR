@@ -273,7 +273,7 @@ writeRich <- function(x, path, overwrite = FALSE) {
 ## without a manifest is never read, so no mix of old and new tables ever is.
 .rich_io_replace <- function(files, path) {
   old <- file.path(path, .rich_io_known_files)
-  old <- old[file.exists(old)]
+  old <- old[.rich_io_present(old)]
   folder <- old[dir.exists(old)]
   if (length(folder)) {
     stop(sprintf(paste("writeRich(): could not remove the old files in folder",

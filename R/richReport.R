@@ -603,7 +603,7 @@ richReport <- function(x, path, themes = NULL, stats = NULL, sensitivity = NULL,
 ## and new files ever is.
 .report_replace <- function(plan, path) {
   old <- file.path(path, c("manifest.json", setdiff(.report_known, "manifest.json")))
-  old <- old[file.exists(old)]
+  old <- old[.rich_io_present(old)]
   ## A folder that cannot be emptied could still be moved aside, never deleted.
   if (file.access(path, 2L) != 0L ||
       any(file.access(list.dirs(old[dir.exists(old)]), 2L) != 0L)) {

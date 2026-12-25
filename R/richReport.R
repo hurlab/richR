@@ -636,7 +636,7 @@ richReport <- function(x, path, themes = NULL, stats = NULL, sensitivity = NULL,
                        "the previous report is unchanged."), path), call. = FALSE)
   }
   if (status == "broken") {
-    left <- basename(kept[file.exists(kept)])
+    left <- basename(kept[.rich_io_present(kept)])
     stop(sprintf(paste("richReport(): could not replace the report in folder '%s',",
                        "and the previous report could not all be put back. Check",
                        "the folder before using it."), path),

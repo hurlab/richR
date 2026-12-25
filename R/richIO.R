@@ -304,7 +304,7 @@ writeRich <- function(x, path, overwrite = FALSE) {
                          "'%s'; the previous result is unchanged."), path),
            call. = FALSE)
     }
-    left <- basename(kept[file.exists(kept)])
+    left <- basename(kept[.rich_io_present(kept)])
     stop(sprintf(paste("writeRich(): could not replace the result in folder",
                        "'%s', and the previous files could not all be put back.",
                        "Check the folder before using it."), path),
@@ -394,20 +394,27 @@ writeRich <- function(x, path, overwrite = FALSE) {
 ## with a mix. TRUE when every old file is seen under its own name again.
 .rich_io_restore <- function(new, kept, old, aside, remove) {
   if (aside) {
-    remove(new[file.exists(new)])
-    if (any(file.exists(new))) return(FALSE)
+    remove(new[.rich_io_present(new)])
+    if (any(.rich_io_present(new))) return(FALSE)
   }
   ## old[1] is the manifest, so it comes last here.
   for (i in rev(seq_along(old))) {
-    if (file.exists(kept[i]) && (i > 1L || all(file.exists(old[-1L])))) {
+    if (.rich_io_present(kept[i]) && (i > 1L || all(.rich_io_present(old[-1L])))) {
       .rich_io_rename(kept[i], old[i])
     }
   }
-  all(file.exists(old)) && !any(file.exists(kept))
+  all(.rich_io_present(old)) && !any(.rich_io_present(kept))
 }
 
 ## The delete of a clean-up or a rollback, apart so a test can make it fail.
 .rich_io_remove <- function(files) unlink(files, expand = FALSE)
+
+## Whether something is at each path. A relative link that was moved elsewhere
+## no longer resolves, so file.exists() alone would take it for gone.
+.rich_io_present <- function(paths) {
+  link <- Sys.readlink(paths)
+  file.exists(paths) | (!is.na(link) & nzchar(link))
+}
 
 ## file.rename() as TRUE or FALSE, so a failure is handled rather than warned.
 .rich_io_rename <- function(from, to) {

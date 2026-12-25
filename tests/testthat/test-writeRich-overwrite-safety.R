@@ -405,3 +405,31 @@ test_that("a first write of non-ASCII text succeeds quietly", {
   expect_identical(out, list(value = d, visible = FALSE))
   expect_identical(readRich(d)@result$Term, x@result$Term)
 })
+
+test_that("a failed first write keeps a file it could not open", {
+  # Catches the clean-up deleting a file the call never opened. A folder that
+  # cannot be listed counts as empty, so it may hold files already.
+  skip_on_os("windows")
+  d <- tempfile("rich-io-unlisted-")
+  dir.create(d)
+  table <- file.path(d, "result.tsv")
+  writeLines("mine", table)
+  Sys.chmod(table, "0444")
+  Sys.chmod(d, "0333")
+  on.exit(Sys.chmod(d, "0755"))
+  skip_if(length(list.files(d)) > 0L || file.access(table, 2L) == 0L,
+          "file permissions are not enforced")
+
+  expect_error(writeRich(.fora_reference(), d),
+               "could not write the result.*no file of this call is left")
+  expect_true(file.exists(table))
+  expect_identical(readLines(table), "mine")
+
+  # A file the call did open is cut off by then, and still goes.
+  Sys.chmod(table, "0644")
+  expect_error(
+    write_with_broken_write(.fora_reference(), d, 1L, broken_writes$silent),
+    "no file of this call is left"
+  )
+  expect_false(file.exists(table))
+})

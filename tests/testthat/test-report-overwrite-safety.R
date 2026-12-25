@@ -507,3 +507,28 @@ test_that("a relative link among the old entries is put back", {
   expect_match(message, "could not all be put back")
   expect_match(message, "'\\.richReport-old-[^']*': manifest\\.json, results, ")
 })
+
+test_that("a failed first report keeps a file it could not open", {
+  # Catches the clean-up deleting a file the call never opened.
+  skip_on_os("windows")
+  d <- tempfile("report-unlisted-")
+  dir.create(d)
+  script <- file.path(d, "rerun.R")
+  writeLines("mine", script)
+  Sys.chmod(script, "0444")
+  Sys.chmod(d, "0333")
+  on.exit(Sys.chmod(d, "0755"))
+  skip_if(length(list.files(d)) > 0L || file.access(script, 2L) == 0L,
+          "file permissions are not enforced")
+
+  expect_error(richReport(.rp_fq(), d, figures = FALSE),
+               "could not write the report.*no file of this call is left")
+  expect_true(file.exists(script))
+  expect_identical(readLines(script), "mine")
+
+  # A file the call did open is cut off by then, and still goes.
+  Sys.chmod(script, "0644")
+  expect_error(write_first_broken(d, 1L, broken_writes$silent),
+               "no file of this call is left")
+  expect_false(file.exists(script))
+})

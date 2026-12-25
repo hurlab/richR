@@ -570,7 +570,10 @@ richReport <- function(x, path, themes = NULL, stats = NULL, sensitivity = NULL,
 
 ## Write every file of a plan under `dir` with `write`; the manifest goes last.
 .report_fill <- function(plan, dir, write) {
-  for (f in names(plan$files)) {
+  ## A group's manifest.json is what makes its folder read as a result, so those
+  ## are written after all the tables.
+  last <- basename(names(plan$files)) == "manifest.json"
+  for (f in names(plan$files)[order(last)]) {
     target <- file.path(dir, f)
     dir.create(dirname(target), recursive = TRUE, showWarnings = FALSE)
     write(plan$files[[f]], target)

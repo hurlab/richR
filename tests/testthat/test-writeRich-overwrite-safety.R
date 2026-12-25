@@ -310,3 +310,98 @@ test_that("an interrupt during the swap waits until the swap is finished", {
                    c("detail.tsv", "keep.txt", "manifest.json", "result.tsv",
                      "tested.tsv"))
 })
+
+# The first write, into a new or empty folder.
+
+# Write `x` into `d` while the `nth` file write is replaced by `broken`.
+write_with_broken_write <- function(x, d, nth, broken,
+                                    remove = richR:::.rich_io_remove) {
+  write_lines <- richR:::.rich_io_write_lines
+  count <- 0L
+  testthat::with_mocked_bindings(
+    writeRich(x, d),
+    .rich_io_write_lines = function(lines, file) {
+      count <<- count + 1L
+      if (count == nth) broken(write_lines, lines, file) else write_lines(lines, file)
+    },
+    .rich_io_remove = remove,
+    .package = "richR"
+  )
+}
+
+# The ways a write goes wrong: an error, or what a full disk does, which is a
+# short file with no condition at all or with only a warning from close().
+broken_writes <- list(
+  silent = function(write_lines, lines, file) {
+    write_lines(utils::head(lines, -1L), file)
+  },
+  warning = function(write_lines, lines, file) {
+    write_lines(lines, file)
+    warning("Problem closing connection:  No space left on device")
+  },
+  error = function(write_lines, lines, file) {
+    write_lines(lines[1L], file)
+    stop("simulated write failure")
+  }
+)
+
+test_that("a first write that is not complete stops and leaves no result", {
+  # Catches a truncated table or manifest being accepted, with only a warning or
+  # nothing, and partial files being left in the folder.
+  # result.tsv, tested.tsv, detail.tsv, manifest.json
+  for (kind in names(broken_writes)) {
+    for (nth in 1:4) {
+      info <- paste(kind, "write", nth)
+      d <- tempfile("rich-io-first-")
+      expect_error(
+        write_with_broken_write(.fora_reference(), d, nth, broken_writes[[kind]]),
+        "writeRich\\(\\): could not write.*no file of this call is left",
+        info = info)
+      expect_identical(list.files(d, all.files = TRUE, no.. = TRUE),
+                       character(0), info = info)
+      expect_error(readRich(d), "readRich", info = info)
+    }
+  }
+})
+
+test_that("a failed first write removes only what it wrote", {
+  # Catches the clean-up removing the folder the caller made, or a file that
+  # appeared in it while the result was being written.
+  d <- tempfile("rich-io-first-")
+  dir.create(d)
+  expect_error(
+    write_with_broken_write(.fora_reference(), d, 2L,
+                            function(write_lines, lines, file) {
+      writeLines("user notes", file.path(d, "keep.txt"))
+      broken_writes$silent(write_lines, lines, file)
+    }),
+    "writeRich"
+  )
+  expect_true(dir.exists(d))
+  expect_identical(list.files(d, all.files = TRUE, no.. = TRUE), "keep.txt")
+  expect_identical(readLines(file.path(d, "keep.txt")), "user notes")
+})
+
+test_that("a first write that cannot be cleaned up names the files left", {
+  # Catches the message claiming the folder is clean when it is not.
+  d <- tempfile("rich-io-first-")
+  message <- tryCatch(
+    write_with_broken_write(.fora_reference(), d, 2L, broken_writes$silent,
+                            remove = function(files) 1L),
+    error = conditionMessage
+  )
+  expect_match(message, "could not be removed: result.tsv, tested.tsv")
+  expect_false(grepl("no file of this call", message))
+  expect_false(file.exists(file.path(d, "manifest.json")))
+})
+
+test_that("a first write of non-ASCII text succeeds quietly", {
+  # Catches the written-completely check counting characters, not bytes.
+  x <- .fora_reference()
+  x@result$Term <- rep_len(c("caf\u00e9 \u03b2-oxidation", "\u65e5\u672c"),
+                           nrow(x@result))
+  d <- tempfile("rich-io-first-")
+  expect_no_condition(out <- withVisible(writeRich(x, d)))
+  expect_identical(out, list(value = d, visible = FALSE))
+  expect_identical(readRich(d)@result$Term, x@result$Term)
+})

@@ -473,6 +473,8 @@ test_that("a report that stops part-way never holds a cut-off group result", {
         found <- found[grepl(".richReport-new-", names(found), fixed = TRUE)]
       }
       expect_false("wrong" %in% found, info = paste("overwrite", overwrite, "write", nth))
+      # A first report is not one before all of it, the page included, is there.
+      if (!overwrite) expect_false(accepted(d), info = paste("write", nth))
       complete <- complete + sum(found == "complete")
     }
     # Guards the test itself: the later stops do leave readable groups.

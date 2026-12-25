@@ -133,3 +133,171 @@ test_that("a replacement that cannot be undone is unreadable and loses nothing",
                  info = paste("rename", nth))
   }
 })
+
+# Overwrite `d` with `new`; `rename(n, from, to, real)` stands for the nth
+# rename and `remove` for the rollback's delete.
+overwrite_with <- function(new, d, rename, remove = richR:::.rich_io_remove) {
+  real <- richR:::.rich_io_rename
+  count <- 0L
+  testthat::with_mocked_bindings(
+    writeRich(new, d, overwrite = TRUE),
+    .rich_io_rename = function(from, to) {
+      count <<- count + 1L
+      rename(count, from, to, real)
+    },
+    .rich_io_remove = remove,
+    .package = "richR"
+  )
+}
+
+# What readRich() returns for `x` once written.
+as_read <- function(x) {
+  d <- tempfile("rich-io-safety-")
+  writeRich(x, d)
+  readRich(d)
+}
+
+temporary_file <- function(d, prefix) {
+  files <- list.files(d, all.files = TRUE, full.names = TRUE)
+  files[startsWith(basename(files), prefix)]
+}
+
+test_that("non-ASCII text survives an overwrite", {
+  # Catches the written-completely check counting characters, not bytes, which
+  # would refuse every overwrite holding non-ASCII text.
+  x <- .fora_reference()
+  x@result$Term <- rep_len(c("caf\u00e9 \u03b2-oxidation", "\u65e5\u672c"),
+                           nrow(x@result))
+  d <- old_result_folder()
+  expect_no_error(writeRich(x, d, overwrite = TRUE))
+  expect_identical(readRich(d)@result$Term, x@result$Term)
+})
+
+test_that("a folder with a manifest reads as the old or the new result at every rename", {
+  # Catches the manifest being placed before its tables, or left in place while
+  # the old tables are moved aside: what a kill at that moment leaves behind.
+  new <- .fora_reference(pvalue = 1)
+  second <- as_read(new)
+  # NA: every rename works; 6: the second placement fails and is rolled back.
+  for (failing in c(NA, 6L)) {
+    d <- old_result_folder()
+    first <- readRich(d)
+    broken <- integer(0)
+    tryCatch(
+      overwrite_with(new, d, function(n, from, to, real) {
+        done <- if (n %in% failing) FALSE else real(from, to)
+        if (file.exists(file.path(d, "manifest.json"))) {
+          seen <- tryCatch(readRich(d), error = function(e) NULL)
+          if (!identical(seen, first) && !identical(seen, second)) {
+            broken <<- c(broken, n)
+          }
+        }
+        done
+      }),
+      error = function(e) NULL
+    )
+    expect_identical(broken, integer(0), info = paste("failing", failing))
+  }
+})
+
+test_that("a failed move-aside never deletes an old table", {
+  # Catches the rollback taking an old file that was never moved for a new one,
+  # as it did when a staged file had vanished.
+  d <- old_result_folder()
+  first <- readRich(d)
+  before <- folder_state(d)
+  expect_error(
+    overwrite_with(.fora_reference(pvalue = 1), d, function(n, from, to, real) {
+      if (n != 2L) return(real(from, to))
+      unlink(temporary_file(d, ".writeRich-new-result"))
+      FALSE
+    }),
+    "previous result is unchanged"
+  )
+  expect_identical(folder_state(d), before)
+  expect_identical(readRich(d), first)
+})
+
+test_that("old tables are not put back over new files that cannot be deleted", {
+  # Catches the new manifest ending up over the old tables, which readRich()
+  # accepts: the last rename takes effect but reports failure.
+  new <- .fora_reference(pvalue = 1)
+  second <- as_read(new)
+  d <- old_result_folder()
+  before <- folder_state(d)
+  expect_error(
+    overwrite_with(new, d, function(n, from, to, real) {
+      done <- real(from, to)
+      done && n != 8L
+    }, remove = function(files) 1L),
+    "could not all be put back.*\\.writeRich-old-manifest\\.json"
+  )
+  expect_identical(readRich(d), second)
+  expect_true(all(before %in% folder_state(d)))
+})
+
+test_that("the old manifest stays back while an old table is not restored", {
+  # Catches a folder marked as a result again although a table is still under
+  # its temporary name. Rename 6 places the second new file, rename 8 is the
+  # rollback of the tested table.
+  d <- old_result_folder()
+  before <- folder_state(d)
+  expect_error(
+    overwrite_with(.fora_reference(pvalue = 1), d, function(n, from, to, real) {
+      if (n %in% c(6L, 8L)) FALSE else real(from, to)
+    }),
+    "could not all be put back.*\\.writeRich-old-tested\\.tsv"
+  )
+  expect_false(file.exists(file.path(d, "manifest.json")))
+  expect_error(readRich(d), "no manifest.json")
+  expect_true(all(before %in% folder_state(d)))
+})
+
+test_that("a lost old file is never reported as an unchanged result", {
+  # Catches the message claiming the previous result is there when one of its
+  # tables no longer is.
+  d <- old_result_folder()
+  expect_error(
+    overwrite_with(.fora_reference(pvalue = 1), d, function(n, from, to, real) {
+      if (n != 5L) return(real(from, to))
+      unlink(temporary_file(d, ".writeRich-old-tested"))
+      FALSE
+    }),
+    "could not all be put back"
+  )
+  expect_false(file.exists(file.path(d, "manifest.json")))
+})
+
+test_that("an interrupt during the swap waits until the swap is finished", {
+  # Catches the renames or the clean-up being cut short, which leaves a folder
+  # with no manifest or with leftover files.
+  skip_on_os("windows")  # pskill() cannot send an interrupt there
+  # A busy wait: R acts on a pending interrupt here unless it is suspended,
+  # while Sys.sleep() would be cut short either way.
+  wait <- function() {
+    start <- Sys.time()
+    while (as.numeric(Sys.time() - start, units = "secs") < 0.1) NULL
+  }
+  new <- .fora_reference(pvalue = 1)
+  second <- as_read(new)
+  d <- old_result_folder()
+  seen <- tryCatch(
+    {
+      overwrite_with(new, d, function(n, from, to, real) {
+        if (n == 3L) {
+          tools::pskill(Sys.getpid(), tools::SIGINT)
+          wait()
+        }
+        real(from, to)
+      })
+      wait()
+      "no interrupt"
+    },
+    interrupt = function(e) "interrupted"
+  )
+  expect_identical(seen, "interrupted")
+  expect_identical(readRich(d), second)
+  expect_identical(sort(list.files(d, all.files = TRUE, no.. = TRUE)),
+                   c("detail.tsv", "keep.txt", "manifest.json", "result.tsv",
+                     "tested.tsv"))
+})

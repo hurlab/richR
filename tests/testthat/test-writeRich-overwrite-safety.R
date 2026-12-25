@@ -329,22 +329,6 @@ write_with_broken_write <- function(x, d, nth, broken,
   )
 }
 
-# The ways a write goes wrong: an error, or what a full disk does, which is a
-# short file with no condition at all or with only a warning from close().
-broken_writes <- list(
-  silent = function(write_lines, lines, file) {
-    write_lines(utils::head(lines, -1L), file)
-  },
-  warning = function(write_lines, lines, file) {
-    write_lines(lines, file)
-    warning("Problem closing connection:  No space left on device")
-  },
-  error = function(write_lines, lines, file) {
-    write_lines(lines[1L], file)
-    stop("simulated write failure")
-  }
-)
-
 test_that("a first write that is not complete stops and leaves no result", {
   # Catches a truncated table or manifest being accepted, with only a warning or
   # nothing, and partial files being left in the folder.

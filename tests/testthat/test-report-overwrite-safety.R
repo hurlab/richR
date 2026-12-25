@@ -1,0 +1,286 @@
+# richReport(overwrite = TRUE) must not cost the user the report already on
+# disk. Fixtures come from helper-report.R and helper-write-failures.R; every
+# folder is written under tempdir().
+
+# Files richReport() did not write.
+add_foreign <- function(d) {
+  writeLines("user notes", file.path(d, "notes.txt"))
+  dir.create(file.path(d, "extra"))
+  writeLines("more notes", file.path(d, "extra", "x.txt"))
+}
+
+# The old report has two groups.
+old_report_folder <- function() {
+  d <- tempfile("report-safety-")
+  richReport(.rp_fq(), d, figures = FALSE)
+  add_foreign(d)
+  d
+}
+
+# The new report has one group, so it lacks files the old one has.
+write_new <- function(d, overwrite = TRUE) {
+  richReport(.rp_fq()$q1, d, figures = FALSE, title = "new report",
+             overwrite = overwrite)
+}
+
+# Name and content of every file and folder, hidden ones included, so a changed,
+# missing or leftover entry shows. The generation time is blanked, so two writes
+# of the same report compare equal.
+report_state <- function(d) {
+  entries <- sort(list.files(d, recursive = TRUE, all.files = TRUE,
+                             include.dirs = TRUE, no.. = TRUE), method = "radix")
+  content <- vapply(entries, function(f) {
+    file <- file.path(d, f)
+    if (dir.exists(file)) return("folder")
+    text <- readChar(file, file.size(file), useBytes = TRUE)
+    gsub("[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]{8}Z", "<time>", text, useBytes = TRUE)
+  }, character(1))
+  stats::setNames(content, entries)
+}
+
+# The state without the temporary folders of an overwrite.
+report_entries <- function(d) {
+  state <- report_state(d)
+  state[!startsWith(names(state), ".richReport-")]
+}
+
+new_report_state <- function() {
+  d <- tempfile("report-safety-")
+  write_new(d, overwrite = FALSE)
+  add_foreign(d)
+  report_state(d)
+}
+
+# Whether richReport() takes the folder for an intact report.
+accepted <- function(d) {
+  !inherits(try(richR:::.report_rerun_plan(d), silent = TRUE), "try-error")
+}
+
+# Overwrite `d` while the `nth` file write is replaced by `broken`; returns the
+# number of writes.
+overwrite_with_broken_write <- function(d, nth, broken) {
+  write_lines <- richR:::.rich_io_write_lines
+  count <- 0L
+  testthat::with_mocked_bindings(
+    write_new(d),
+    .rich_io_write_lines = function(lines, file) {
+      count <<- count + 1L
+      if (count == nth) broken(write_lines, lines, file) else write_lines(lines, file)
+    },
+    .package = "richR"
+  )
+  count
+}
+
+# Overwrite `d`; `rename(n, from, to, real)` stands for the nth rename and
+# `remove`, when given, for the deletes of the overwrite.
+overwrite_with <- function(d, rename, remove = NULL) {
+  real <- richR:::.rich_io_rename
+  count <- 0L
+  if (!is.null(remove)) {
+    testthat::local_mocked_bindings(.report_remove = remove, .package = "richR")
+  }
+  testthat::with_mocked_bindings(
+    write_new(d),
+    .rich_io_rename = function(from, to) {
+      count <<- count + 1L
+      rename(count, from, to, real)
+    },
+    .package = "richR"
+  )
+}
+
+# The five old entries are moved aside (renames 1-5: manifest.json, results,
+# tables, report.html, rerun.R), then the five new ones in (6-10: results,
+# tables, report.html, rerun.R, manifest.json).
+failing <- function(which) {
+  function(n, from, to, real) if (which(n)) FALSE else real(from, to)
+}
+
+write_count <- local({
+  count <- NULL
+  function() {
+    if (is.null(count)) {
+      count <<- overwrite_with_broken_write(old_report_folder(), 0L, NULL)
+    }
+    count
+  }
+})
+
+test_that("a write that fails part-way keeps the old report", {
+  # Catches the old entries being removed or overwritten before every new file
+  # is on disk.
+  for (nth in seq_len(write_count())) {
+    d <- old_report_folder()
+    before <- report_state(d)
+    expect_error(overwrite_with_broken_write(d, nth, broken_writes$error),
+                 "simulated write failure", info = paste("write", nth))
+    expect_identical(report_state(d), before, info = paste("write", nth))
+    expect_true(accepted(d), info = paste("write", nth))
+  }
+})
+
+test_that("a truncated file of the new report keeps the old report", {
+  # Catches a short table, page or manifest being taken for a written one.
+  for (kind in c("silent", "warning")) {
+    for (nth in seq_len(write_count())) {
+      info <- paste(kind, "write", nth)
+      d <- old_report_folder()
+      before <- report_state(d)
+      expect_error(overwrite_with_broken_write(d, nth, broken_writes[[kind]]),
+                   "richReport.*previous report is unchanged", info = info)
+      expect_identical(report_state(d), before, info = info)
+    }
+  }
+})
+
+test_that("a successful overwrite leaves exactly the new report and the user's files", {
+  # Catches old entries the new report lacks surviving, temporary folders left
+  # behind, and a file richReport() did not write being swept up.
+  d <- old_report_folder()
+  expect_no_warning(write_new(d))
+  expect_identical(report_state(d), new_report_state())
+  expect_false(dir.exists(file.path(d, "results", "group_2")))
+  expect_true(accepted(d))
+})
+
+test_that("a failed swap step puts the old report back", {
+  # Catches a half-swapped folder, and a failed rename being ignored.
+  for (nth in 1:10) {
+    d <- old_report_folder()
+    before <- report_state(d)
+    expect_error(overwrite_with(d, failing(function(n) n == nth)),
+                 "richReport.*previous report is unchanged",
+                 info = paste("rename", nth))
+    expect_identical(report_state(d), before, info = paste("rename", nth))
+    expect_true(accepted(d), info = paste("rename", nth))
+  }
+})
+
+test_that("a folder with a manifest is the old or the new report at every rename", {
+  # Catches the manifest being placed before other entries, or left in place
+  # while the old entries are moved aside: what a kill at that moment leaves.
+  second <- new_report_state()
+  # NA: every rename works; 8 and 10: a placement fails and is rolled back.
+  for (fail in c(NA, 8L, 10L)) {
+    d <- old_report_folder()
+    first <- report_state(d)
+    broken <- integer(0)
+    tryCatch(
+      overwrite_with(d, function(n, from, to, real) {
+        done <- if (n %in% fail) FALSE else real(from, to)
+        if (file.exists(file.path(d, "manifest.json"))) {
+          seen <- report_entries(d)
+          if (!identical(seen, first) && !identical(seen, second)) {
+            broken <<- c(broken, n)
+          }
+        }
+        done
+      }),
+      error = function(e) NULL
+    )
+    expect_identical(broken, integer(0), info = paste("failing", fail))
+  }
+})
+
+test_that("a swap that cannot be undone is refused and can be recovered by hand", {
+  # Catches old and new files accepted together, the only copy of an old entry
+  # being deleted, and recovery steps that do not give the old report back.
+  for (nth in c(3L, 7L, 10L)) {
+    info <- paste("rename", nth)
+    d <- old_report_folder()
+    before <- report_state(d)
+    expect_error(overwrite_with(d, failing(function(n) n >= nth)),
+                 "could not all be put back.*\\.richReport-old-", info = info)
+    expect_false(file.exists(file.path(d, "manifest.json")), info = info)
+    expect_false(accepted(d), info = info)
+    temporary <- list.files(d, "^\\.richReport-", all.files = TRUE)
+    expect_identical(sub("-[^-]*$", "", temporary), ".richReport-old", info = info)
+    # Move every entry back, replacing the one of the same name.
+    aside <- file.path(d, temporary)
+    for (entry in list.files(aside, all.files = TRUE, no.. = TRUE)) {
+      unlink(file.path(d, entry), recursive = TRUE)
+      file.rename(file.path(aside, entry), file.path(d, entry))
+    }
+    unlink(aside, recursive = TRUE)
+    expect_identical(report_state(d), before, info = info)
+  }
+})
+
+test_that("the old manifest stays back while an old entry is not restored", {
+  # Catches a folder marked as a report again although its tables are still in
+  # the temporary folder. Rename 7 places the new tables, rename 10 is the
+  # rollback of the old ones.
+  d <- old_report_folder()
+  expect_error(overwrite_with(d, failing(function(n) n %in% c(7L, 10L))),
+               "could not all be put back.*: manifest\\.json, tables\\.")
+  expect_false(file.exists(file.path(d, "manifest.json")))
+  expect_false(accepted(d))
+})
+
+test_that("old entries are not put back over new ones that cannot be deleted", {
+  # Catches the old files being mixed into the new report: the last rename takes
+  # effect but reports failure, and nothing can be deleted.
+  second <- new_report_state()
+  d <- old_report_folder()
+  expect_error(
+    suppressWarnings(overwrite_with(d, function(n, from, to, real) {
+      done <- real(from, to)
+      done && n != 10L
+    }, remove = function(paths) 1L)),
+    "could not all be put back.*\\.richReport-old-"
+  )
+  expect_identical(report_entries(d), second)
+  expect_length(list.files(d, "^\\.richReport-old-", all.files = TRUE), 1L)
+})
+
+test_that("old entries that cannot be deleted are reported with the new report in place", {
+  # Catches a failed delete of the old report going unnoticed, or turning a
+  # finished overwrite into an error.
+  second <- new_report_state()
+  d <- old_report_folder()
+  remove <- richR:::.report_remove
+  expect_warning(
+    overwrite_with(d, function(n, from, to, real) real(from, to),
+                   remove = function(paths) {
+                     if (any(grepl(".richReport-old-", paths, fixed = TRUE))) 1L
+                     else remove(paths)
+                   }),
+    "\\.richReport-old-.*could not be removed"
+  )
+  expect_identical(report_entries(d), second)
+  expect_true(accepted(d))
+})
+
+test_that("an interrupt during the swap waits until the swap is finished", {
+  # Catches the renames being cut short, which leaves no report.
+  skip_on_os("windows")  # pskill() cannot send an interrupt there
+  # A busy wait: R acts on a pending interrupt here unless it is suspended.
+  wait <- function() {
+    start <- Sys.time()
+    while (as.numeric(Sys.time() - start, units = "secs") < 0.1) NULL
+  }
+  skip_if_not(tryCatch({
+    tools::pskill(Sys.getpid(), tools::SIGINT)
+    wait()
+    FALSE
+  }, interrupt = function(e) TRUE), "SIGINT is ignored in this process")
+  second <- new_report_state()
+  d <- old_report_folder()
+  seen <- tryCatch(
+    {
+      overwrite_with(d, function(n, from, to, real) {
+        if (n == 3L) {
+          tools::pskill(Sys.getpid(), tools::SIGINT)
+          wait()
+        }
+        real(from, to)
+      })
+      wait()
+      "no interrupt"
+    },
+    interrupt = function(e) "interrupted"
+  )
+  expect_identical(seen, "interrupted")
+  expect_identical(report_state(d), second)
+})

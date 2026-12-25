@@ -398,3 +398,79 @@ test_that("a first report with non-ASCII text succeeds quietly", {
   expect_identical(out, list(value = d, visible = FALSE))
   expect_true(accepted(d))
 })
+
+# The group folders inside a report are writeRich() folders of their own.
+
+# A group without a tested table, whose cut-off result.tsv would still parse,
+# and an ordinary group.
+two_groups <- function() {
+  q <- .rp_fq()
+  list(bare = methods::as(q$q1@result, "richResult"), full = q$q2)
+}
+
+# R stops three bytes before the end of a file.
+stop_short <- function(write_lines, lines, file) {
+  write_lines(lines, file)
+  bytes <- readBin(file, "raw", file.size(file))
+  writeBin(utils::head(bytes, -3L), file)
+  stop("simulated stop")
+}
+
+# Write a report while the `nth` write stops short and nothing is cleaned away,
+# as when R is killed; returns the number of writes. An `nth` of 0 never stops.
+stop_at <- function(d, x, nth, overwrite) {
+  write_lines <- richR:::.rich_io_write_lines
+  count <- 0L
+  try(suppressWarnings(testthat::with_mocked_bindings(
+    richReport(x, d, figures = FALSE, overwrite = overwrite),
+    .rich_io_write_lines = function(lines, file) {
+      count <<- count + 1L
+      if (count == nth) stop_short(write_lines, lines, file) else write_lines(lines, file)
+    },
+    .rich_io_remove = function(files) 1L,
+    .report_remove = function(paths) 1L,
+    .package = "richR"
+  )), silent = TRUE)
+  count
+}
+
+# Every group folder anywhere under `d`, temporary ones included, that reads as
+# a result: "complete" when it is the result of that group, else "wrong".
+group_folders <- function(d, x) {
+  folders <- list.dirs(d)
+  folders <- folders[grepl("^group_[0-9]+$", basename(folders))]
+  found <- vapply(folders, function(folder) {
+    read <- tryCatch(suppressWarnings(readRich(folder)), error = function(e) NULL)
+    if (is.null(read)) return("refused")
+    i <- as.integer(sub("group_", "", basename(folder)))
+    if (identical(read, x[[i]])) "complete" else "wrong"
+  }, character(1))
+  found[found != "refused"]
+}
+
+test_that("a report that stops part-way never holds a cut-off group result", {
+  # Catches a group's manifest.json being written before its tables, which makes
+  # a half-written group folder read as a result.
+  x <- two_groups()
+  for (overwrite in c(FALSE, TRUE)) {
+    folder <- function() if (overwrite) old_report_folder() else tempfile("report-groups-")
+    whole <- folder()
+    suppressWarnings(richReport(x, whole, figures = FALSE, overwrite = overwrite))
+    expect_identical(unname(group_folders(whole, x)), c("complete", "complete"))
+    writes <- stop_at(folder(), x, 0L, overwrite)
+    complete <- 0L
+    for (nth in seq_len(writes)) {
+      d <- folder()
+      stop_at(d, x, nth, overwrite)
+      found <- group_folders(d, x)
+      if (overwrite) {
+        # The old report's own groups are untouched; look at the new files only.
+        found <- found[grepl(".richReport-new-", names(found), fixed = TRUE)]
+      }
+      expect_false("wrong" %in% found, info = paste("overwrite", overwrite, "write", nth))
+      complete <- complete + sum(found == "complete")
+    }
+    # Guards the test itself: the later stops do leave readable groups.
+    expect_gt(complete, 0L)
+  }
+})

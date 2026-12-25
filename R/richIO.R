@@ -349,6 +349,12 @@ writeRich <- function(x, path, overwrite = FALSE) {
   }
 }
 
+## Whether writing `file` makes or cuts off a file, which a clean-up may then
+## delete. One that is already there and cannot be opened is not the call's.
+.rich_io_can_write <- function(file) {
+  !file.exists(file) || (!dir.exists(file) && file.access(file, 2L) == 0L)
+}
+
 ## A first write, into a new or empty folder. The manifest goes last: a folder
 ## without one is never read as a result. When the call does not finish, the
 ## files it began are removed, and nothing else.
@@ -357,8 +363,9 @@ writeRich <- function(x, path, overwrite = FALSE) {
   begun <- character(0)
   on.exit(.rich_io_remove(begun))
   for (f in names(files)) {
-    begun <- c(begun, file.path(path, f))
-    problem <- .rich_io_write_checked(files[[f]], file.path(path, f))
+    target <- file.path(path, f)
+    if (.rich_io_can_write(target)) begun <- c(begun, target)
+    problem <- .rich_io_write_checked(files[[f]], target)
     if (!is.null(problem)) {
       .rich_io_remove(begun)
       left <- basename(begun[file.exists(begun)])

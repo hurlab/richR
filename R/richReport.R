@@ -550,7 +550,9 @@ richReport <- function(x, path, themes = NULL, stats = NULL, sensitivity = NULL,
   }
   on.exit(if (!done) clean())
   .report_fill(plan, path, function(lines, file) {
-    begun <<- c(begun, substring(file, nchar(path) + 2L))
+    if (.rich_io_can_write(file)) {
+      begun <<- c(begun, substring(file, nchar(path) + 2L))
+    }
     problem <- .rich_io_write_checked(lines, file)
     if (!is.null(problem)) {
       clean()

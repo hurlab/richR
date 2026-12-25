@@ -39,11 +39,15 @@
 #' the place of the old ones; if that step fails the old files are put back,
 #' and when that fails too the error names the files that hold the previous
 #' result. If R is killed during that step and the folder has no
-#' \code{manifest.json}, the previous files are there under names starting
-#' \code{.writeRich-old-}: restore them by hand, renaming each back without that
-#' prefix and the random suffix and replacing any file of the same name. A later
-#' call never removes, restores or reads the \code{.writeRich-} files an earlier
-#' crash left behind.
+#' \code{manifest.json}, the previous files that were already moved are there
+#' under names starting \code{.writeRich-old-}; restore them by hand. First
+#' delete any \code{result.tsv}, \code{tested.tsv}, \code{detail.tsv} or
+#' \code{input.tsv} that has a \code{.writeRich-old-} copy or that the old
+#' manifest (the \code{.writeRich-old-manifest.json} copy) does not list, then
+#' rename each copy back, without that prefix and the random suffix. Whenever a
+#' folder reads correctly, delete any \code{.writeRich-} files left in it, so
+#' that the files of two crashes never accumulate. A later call never removes,
+#' restores or reads them.
 #'
 #' @param x a \code{richResult} or \code{GSEAResult} object
 #' @param path folder to write; created when it does not exist
@@ -311,9 +315,13 @@ writeRich <- function(x, path, overwrite = FALSE) {
                        "Check the folder before using it."), path),
          if (length(left)) {
            paste0(" Previous files under temporary names: ",
-                  paste(left, collapse = ", "), ". To recover, rename each ",
-                  "without the '.writeRich-old-' prefix and the random suffix, ",
-                  "replacing any file of that name.")
+                  paste(left, collapse = ", "), ". To recover, first delete ",
+                  "any result.tsv, tested.tsv, detail.tsv or input.tsv that ",
+                  "has a '.writeRich-old-' copy or that the old manifest does ",
+                  "not list, then rename each copy back without the prefix and ",
+                  "the random suffix, replacing manifest.json if it is there. ",
+                  "Once the folder reads correctly, delete the remaining ",
+                  "'.writeRich-' files.")
          }, call. = FALSE)
   }
 }

@@ -196,10 +196,11 @@ old ones; if that step fails the old entries are put back, and when that
 fails too the error names the temporary folder that holds them. If R is
 killed during that step and \code{path} has no \code{manifest.json}, the
 previous entries that were already moved are in a folder whose name starts
-\code{.richReport-old-}: move each of them back into \code{path}, replacing
-the entry of the same name. Once \code{path} holds a report again, delete
-any folders starting \code{.richReport-} left in it; a later call never
-removes, restores or reads them.
+\code{.richReport-old-}. For each of them, first delete the entry of the
+same name in \code{path}, if there is one, then move it back. Once
+\code{path} holds a report again, delete any folders starting
+\code{.richReport-} left in it; a later call never removes, restores or
+reads them.
 }
 
 \examples{

@@ -47,6 +47,18 @@ BiocManager::install(c("org.Hs.eg.db", "GO.db"))       # human GO
 BiocManager::install("reactome.db")                      # Reactome (optional)
 ```
 
+## Release history
+
+- **0.2.0** changed enrichment defaults, so the same call can report
+  different results than 0.1.x. Significance filtering now applies
+  `pvalue = 0.05` and `padj = 0.05` together, and the ORA tested family,
+  annotation identifiers and bundled KEGG data also changed.
+- **0.2.1** keeps the 0.2.0 defaults and custom-background (`universe`)
+  support. It fixes data integrity, sparse plotting and HTML export.
+
+See [NEWS.md](NEWS.md) for the full list of changes, including how to
+restore the 0.1.x filtering.
+
 ## Quick Start
 
 ### 1. Build annotation data
@@ -627,14 +639,21 @@ If you use richR in your research, please cite:
 
 ```
 Guo K and Hur J (2026). richR: Functional enrichment analysis and visualization.
-R package version 0.1.5. https://github.com/hurlab/richR
+R package version 0.2.1. https://github.com/hurlab/richR
 ```
 
 Upstream releases and their historical DOIs are maintained at
-[guokai8/richR](https://github.com/guokai8/richR); the hurlab fork
-tracks upstream and ships fix-ahead patches (currently the
-`richUpset()` alignment fix and multi-set color blending, proposed
-upstream as PR #9 — pending merge at time of writing).
+[guokai8/richR](https://github.com/guokai8/richR). The hurlab fork
+contributes its changes upstream through pull requests. As of
+2026-12-24, upstream has merged the ORA/GSEA reliability fixes
+([#12](https://github.com/guokai8/richR/pull/12)) and the 0.2.x
+identity, KEGG fallback, plotting, storage and report changes
+(#15 to #20). Three pull requests remain open: the `richUpset()`
+alignment fix and multi-set color blending
+([#11](https://github.com/guokai8/richR/pull/11), which consolidated
+the closed #9 and #10), the bundled-data lookup and Kappa clustering
+fixes ([#13](https://github.com/guokai8/richR/pull/13)), and the batch
+enrichment fixes ([#14](https://github.com/guokai8/richR/pull/14)).
 
 ## Contact
 

@@ -53,7 +53,9 @@ new_report_state <- function() {
 
 # Whether richReport() takes the folder for an intact report.
 accepted <- function(d) {
-  !inherits(try(richR:::.report_rerun_plan(d), silent = TRUE), "try-error")
+  # A missing manifest.json also warns, from the reader.
+  !inherits(suppressWarnings(try(richR:::.report_rerun_plan(d), silent = TRUE)),
+            "try-error")
 }
 
 # Overwrite `d` while the `nth` file write is replaced by `broken`; returns the
@@ -101,7 +103,8 @@ write_count <- local({
   count <- NULL
   function() {
     if (is.null(count)) {
-      count <<- overwrite_with_broken_write(old_report_folder(), 0L, NULL)
+      d <- old_report_folder()  # built before the writer is mocked
+      count <<- overwrite_with_broken_write(d, 0L, NULL)
     }
     count
   }

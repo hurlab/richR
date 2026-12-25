@@ -42,15 +42,15 @@ utils::globalVariables(c(
 #' @useDynLib richR, .registration = TRUE
 #' @importFrom Rcpp evalCpp
 #' @aliases fast_factor hyper_bench_vector name_table reverseList sf
-#'   arrange.Annot arrange.GSEAResult arrange.richResult
-#'   as.data.frame.Annot as.data.frame.GSEAResult as.data.frame.richResult
-#'   filter.Annot filter.GSEAResult filter.richResult
-#'   group_by.Annot group_by.GSEAResult group_by.richResult
-#'   mutate.Annot mutate.GSEAResult mutate.richResult
-#'   rename.Annot rename.GSEAResult rename.richResult
-#'   select.Annot select.GSEAResult select.richResult
-#'   slice.Annot slice.GSEAResult slice.richResult
-#'   summarise.Annot summarise.GSEAResult summarise.richResult
+#' @aliases arrange.Annot arrange.GSEAResult arrange.richResult
+#' @aliases as.data.frame.Annot as.data.frame.GSEAResult as.data.frame.richResult
+#' @aliases filter.Annot filter.GSEAResult filter.richResult
+#' @aliases group_by.Annot group_by.GSEAResult group_by.richResult
+#' @aliases mutate.Annot mutate.GSEAResult mutate.richResult
+#' @aliases rename.Annot rename.GSEAResult rename.richResult
+#' @aliases select.Annot select.GSEAResult select.richResult
+#' @aliases slice.Annot slice.GSEAResult slice.richResult
+#' @aliases summarise.Annot summarise.GSEAResult summarise.richResult
 #' @keywords internal
 NULL
 

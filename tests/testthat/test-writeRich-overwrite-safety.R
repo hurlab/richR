@@ -366,6 +366,22 @@ test_that("a failed first write removes only what it wrote", {
   expect_identical(readLines(file.path(d, "keep.txt")), "user notes")
 })
 
+test_that("an interrupted first write leaves no partial files", {
+  # Catches the clean-up running only for errors: an interrupt is not one, and a
+  # truncated table would stay behind.
+  d <- tempfile("rich-io-first-")
+  seen <- tryCatch(
+    write_with_broken_write(.fora_reference(), d, 2L,
+                            function(write_lines, lines, file) {
+      write_lines(lines[1L], file)
+      signalCondition(structure(list(), class = c("interrupt", "condition")))
+    }),
+    interrupt = function(e) "interrupted"
+  )
+  expect_identical(seen, "interrupted")
+  expect_identical(list.files(d, all.files = TRUE, no.. = TRUE), character(0))
+})
+
 test_that("a first write that cannot be cleaned up names the files left", {
   # Catches the message claiming the folder is clean when it is not.
   d <- tempfile("rich-io-first-")

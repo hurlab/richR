@@ -336,7 +336,7 @@ writeRich <- function(x, path, overwrite = FALSE) {
 ## folder is never readable with a mix. TRUE when the old result is restored.
 .rich_io_restore <- function(staged, new, kept, old) {
   placed <- new[!file.exists(staged)]
-  unlink(placed, expand = FALSE)
+  .rich_io_remove(placed)
   ok <- !any(file.exists(placed))
   ## old[1] is the manifest, so it comes last here.
   for (i in rev(seq_along(old))) {
@@ -346,6 +346,9 @@ writeRich <- function(x, path, overwrite = FALSE) {
   }
   ok
 }
+
+## The rollback's delete, apart so a test can make it fail.
+.rich_io_remove <- function(files) unlink(files, expand = FALSE)
 
 ## file.rename() as TRUE or FALSE, so a failure is handled rather than warned.
 .rich_io_rename <- function(from, to) {

@@ -1,6 +1,11 @@
 # richR Updates
 
-## Development version
+## Version 0.2.2 (2026-12-25)
+
+This patch release fixes the row alignment of `richUpset()` and makes
+`writeRich()` and `richReport()` safe against failed and truncated writes.
+Enrichment results, defaults, result columns and bundled data are unchanged
+from 0.2.1.
 
 ### Bug fixes
 
@@ -23,6 +28,12 @@
 - `writeRich()` and `richReport()` took a folder that cannot be listed for an
   empty one, and could write over files in it. They now stop and say that the
   folder cannot be read.
+
+### Documentation
+
+- Bug reports for the hurlab fork go to the maintainer by email; the
+  `BugReports` field pointed at an issue tracker that is not enabled and was
+  removed.
 
 ## Version 0.2.1 (2026-11-06)
 

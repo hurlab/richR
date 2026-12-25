@@ -350,6 +350,7 @@ test_that("KEGG module constructor records its actual membership provider", {
 })
 
 test_that("GO constructor normalizes duplicate rows from the actual helper path", {
+  skip_if_not_installed("org.Hs.eg.db")
   go <- testthat::with_mocked_bindings(
     select = function(x, keys, keytype, columns) {
       data.frame(GeneID = c("1", "1", "2"), GOALL = "GO:1",

@@ -37,8 +37,11 @@
 #' written completely under a temporary name in the folder, so when a write
 #' fails the previous result is still there unchanged. The new files then take
 #' the place of the old ones; if that step fails the old files are put back,
-#' and when that fails too the folder is left without a readable result and the
-#' error names the files that hold the previous one.
+#' and when that fails too the error names the files that hold the previous
+#' result. If R is killed during that step and the folder has no
+#' \code{manifest.json}, the previous files are there under names starting
+#' \code{.writeRich-old-}: rename each back, without that prefix and the random
+#' suffix, replacing any file of the same name.
 #'
 #' @param x a \code{richResult} or \code{GSEAResult} object
 #' @param path folder to write; created when it does not exist
@@ -280,12 +283,19 @@ writeRich <- function(x, path, overwrite = FALSE) {
   })
   for (i in seq_along(files)) .rich_io_stage(files[[i]], staged[i], path)
 
-  ## Interrupts wait until the few renames are done.
+  ## Interrupts wait until the renames and what follows them are done.
   suspendInterrupts({
-    ok <- TRUE
-    for (i in seq_along(old)) ok <- ok && .rich_io_rename(old[i], kept[i])
+    aside <- TRUE
+    for (i in seq_along(old)) aside <- aside && .rich_io_rename(old[i], kept[i])
+    ok <- aside
     for (i in seq_along(new)) ok <- ok && .rich_io_rename(staged[i], new[i])
-    restored <- !ok && .rich_io_restore(staged, new, kept, old)
+    if (!ok) {
+      restored <- .rich_io_restore(new, kept, old, aside)
+    } else if (unlink(kept, expand = FALSE) != 0L) {
+      warning("writeRich(): the new result was written, but old files ",
+              "'.writeRich-old-*' could not be removed from folder '", path,
+              "'.", call. = FALSE)
+    }
   })
   if (!ok) {
     if (restored) {
@@ -293,19 +303,16 @@ writeRich <- function(x, path, overwrite = FALSE) {
                          "'%s'; the previous result is unchanged."), path),
            call. = FALSE)
     }
+    left <- basename(kept[file.exists(kept)])
     stop(sprintf(paste("writeRich(): could not replace the result in folder",
                        "'%s', and the previous files could not all be put back.",
-                       "The folder may not be a readable result now. Previous",
-                       "files still under temporary names: %s. To recover,",
-                       "remove the '.writeRich-old-' prefix and the random",
-                       "suffix from each name."), path,
-                 paste(basename(kept[file.exists(kept)]), collapse = ", ")),
-         call. = FALSE)
-  }
-  if (unlink(kept, expand = FALSE) != 0L) {
-    warning("writeRich(): the new result was written, but old files ",
-            "'.writeRich-old-*' could not be removed from folder '", path, "'.",
-            call. = FALSE)
+                       "Check the folder before using it."), path),
+         if (length(left)) {
+           paste0(" Previous files under temporary names: ",
+                  paste(left, collapse = ", "), ". To recover, rename each ",
+                  "without the '.writeRich-old-' prefix and the random suffix, ",
+                  "replacing any file of that name.")
+         }, call. = FALSE)
   }
 }
 
@@ -331,20 +338,23 @@ writeRich <- function(x, path, overwrite = FALSE) {
   }, error = failed)
 }
 
-## Undo a part-done replacement, judging by what is on disk. The old manifest
-## goes back only when every old table is back and no new file is left, so the
-## folder is never readable with a mix. TRUE when the old result is restored.
-.rich_io_restore <- function(staged, new, kept, old) {
-  placed <- new[!file.exists(staged)]
-  .rich_io_remove(placed)
-  ok <- !any(file.exists(placed))
+## Undo a part-done replacement. `aside` says every old file was moved away;
+## only then can a file at a new name be a new one, and only then is any
+## deleted. No old file goes back while a new one is still there, and the old
+## manifest only when every old table is back, so the folder is never readable
+## with a mix. TRUE when every old file is seen under its own name again.
+.rich_io_restore <- function(new, kept, old, aside) {
+  if (aside) {
+    .rich_io_remove(new[file.exists(new)])
+    if (any(file.exists(new))) return(FALSE)
+  }
   ## old[1] is the manifest, so it comes last here.
   for (i in rev(seq_along(old))) {
-    if (file.exists(kept[i]) && (i > 1L || ok)) {
-      ok <- .rich_io_rename(kept[i], old[i]) && ok
+    if (file.exists(kept[i]) && (i > 1L || all(file.exists(old[-1L])))) {
+      .rich_io_rename(kept[i], old[i])
     }
   }
-  ok
+  all(file.exists(old)) && !any(file.exists(kept))
 }
 
 ## The rollback's delete, apart so a test can make it fail.

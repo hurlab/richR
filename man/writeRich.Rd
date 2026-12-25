@@ -55,8 +55,11 @@ and manifest are replaced or removed, nothing else. Every new file is first
 written completely under a temporary name in the folder, so when a write
 fails the previous result is still there unchanged. The new files then take
 the place of the old ones; if that step fails the old files are put back,
-and when that fails too the folder is left without a readable result and the
-error names the files that hold the previous one.
+and when that fails too the error names the files that hold the previous
+result. If R is killed during that step and the folder has no
+\code{manifest.json}, the previous files are there under names starting
+\code{.writeRich-old-}: rename each back, without that prefix and the random
+suffix, replacing any file of the same name.
 }
 \seealso{
 \code{\link{readRich}}, \code{\link{testedTerms}}

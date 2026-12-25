@@ -256,13 +256,15 @@ test_that("old entries that cannot be deleted are reported with the new report i
 })
 
 test_that("an interrupt during the swap waits until the swap is finished", {
-  # Catches the renames being cut short, which leaves no report.
+  # Catches the renames being cut short, which leaves no report, and a temporary
+  # folder left because its delete came after the interrupt was let through.
   skip_on_os("windows")  # pskill() cannot send an interrupt there
   # A busy wait: R acts on a pending interrupt here unless it is suspended.
   wait <- function() {
     start <- Sys.time()
     while (as.numeric(Sys.time() - start, units = "secs") < 0.1) NULL
   }
+  wait()  # loads what it uses, so the probe cannot interrupt a lazy load
   skip_if_not(tryCatch({
     tools::pskill(Sys.getpid(), tools::SIGINT)
     wait()
@@ -270,6 +272,7 @@ test_that("an interrupt during the swap waits until the swap is finished", {
   }, interrupt = function(e) TRUE), "SIGINT is ignored in this process")
   second <- new_report_state()
   d <- old_report_folder()
+  remove <- richR:::.report_remove
   seen <- tryCatch(
     {
       overwrite_with(d, function(n, from, to, real) {
@@ -278,6 +281,9 @@ test_that("an interrupt during the swap waits until the swap is finished", {
           wait()
         }
         real(from, to)
+      }, remove = function(paths) {
+        wait()  # a pending interrupt acts here, unless it is still suspended
+        remove(paths)
       })
       wait()
       "no interrupt"

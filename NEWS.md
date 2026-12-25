@@ -14,6 +14,11 @@
 - `writeRich()` into a new or empty folder could return normally after a
   truncated write, such as on a full disk. It now stops with an error and
   removes the files it wrote.
+- `richReport(overwrite = TRUE)` removed the previous report before writing the
+  new one, so a failed write lost it, and a truncated file went unnoticed. The
+  new report is now written completely before the old one is replaced. If R is
+  killed while the two are being swapped, the old one must still be restored by
+  hand (see `?richReport`).
 
 ## Version 0.2.1 (2026-11-06)
 

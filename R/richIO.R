@@ -291,20 +291,15 @@ writeRich <- function(x, path, overwrite = FALSE) {
 
   ## Interrupts wait until the renames and what follows them are done.
   suspendInterrupts({
-    aside <- TRUE
-    for (i in seq_along(old)) aside <- aside && .rich_io_rename(old[i], kept[i])
-    ok <- aside
-    for (i in seq_along(new)) ok <- ok && .rich_io_rename(staged[i], new[i])
-    if (!ok) {
-      restored <- .rich_io_restore(new, kept, old, aside)
-    } else if (unlink(kept, expand = FALSE) != 0L) {
+    status <- .rich_io_swap(staged, new, old, kept)
+    if (status == "done" && unlink(kept, expand = FALSE) != 0L) {
       warning("writeRich(): the new result was written, but old files ",
               "'.writeRich-old-*' could not be removed from folder '", path,
               "'.", call. = FALSE)
     }
   })
-  if (!ok) {
-    if (restored) {
+  if (status != "done") {
+    if (status == "restored") {
       stop(sprintf(paste("writeRich(): could not replace the result in folder",
                          "'%s'; the previous result is unchanged."), path),
            call. = FALSE)
@@ -380,14 +375,26 @@ writeRich <- function(x, path, overwrite = FALSE) {
   begun <- character(0)
 }
 
+## Move the `old` entries to `kept`, then the `staged` ones to `new`; both lists
+## have the manifest where it must be: first in `old`, last in `new`. "done",
+## or after a failed rename "restored" (the old entries are back) or "broken".
+.rich_io_swap <- function(staged, new, old, kept, remove = .rich_io_remove) {
+  aside <- TRUE
+  for (i in seq_along(old)) aside <- aside && .rich_io_rename(old[i], kept[i])
+  ok <- aside
+  for (i in seq_along(new)) ok <- ok && .rich_io_rename(staged[i], new[i])
+  if (ok) return("done")
+  if (.rich_io_restore(new, kept, old, aside, remove)) "restored" else "broken"
+}
+
 ## Undo a part-done replacement. `aside` says every old file was moved away;
 ## only then can a file at a new name be a new one, and only then is any
 ## deleted. No old file goes back while a new one is still there, and the old
 ## manifest only when every old table is back, so the folder is never readable
 ## with a mix. TRUE when every old file is seen under its own name again.
-.rich_io_restore <- function(new, kept, old, aside) {
+.rich_io_restore <- function(new, kept, old, aside, remove) {
   if (aside) {
-    .rich_io_remove(new[file.exists(new)])
+    remove(new[file.exists(new)])
     if (any(file.exists(new))) return(FALSE)
   }
   ## old[1] is the manifest, so it comes last here.

@@ -33,7 +33,21 @@
 #' its identifier column (\code{Annot} or \code{pathway}) or \code{Term}, and
 #' on an existing non-empty \code{path}. With \code{overwrite = TRUE} only a
 #' folder previously written by \code{writeRich()} is replaced; its table files
-#' and manifest are removed, nothing else.
+#' and manifest are replaced or removed, nothing else. Every new file is first
+#' written completely under a temporary name in the folder, so when a write
+#' fails the previous result is still there unchanged. The new files then take
+#' the place of the old ones; if that step fails the old files are put back,
+#' and when that fails too the error names the files that hold the previous
+#' result. If R is killed during that step and the folder has no
+#' \code{manifest.json}, the previous files that were already moved are there
+#' under names starting \code{.writeRich-old-}; restore them by hand. First
+#' delete any \code{result.tsv}, \code{tested.tsv}, \code{detail.tsv} or
+#' \code{input.tsv} that has a \code{.writeRich-old-} copy or that the old
+#' manifest (the \code{.writeRich-old-manifest.json} copy) does not list, then
+#' rename each copy back, without that prefix and the random suffix. Whenever a
+#' folder reads correctly, delete any \code{.writeRich-} files left in it, so
+#' that the files of two crashes never accumulate. A later call never removes,
+#' restores or reads them.
 #'
 #' @param x a \code{richResult} or \code{GSEAResult} object
 #' @param path folder to write; created when it does not exist
@@ -56,22 +70,20 @@ writeRich <- function(x, path, overwrite = FALSE) {
   files <- .rich_io_encode(x)
   replace <- .rich_io_check_target(path, overwrite)
   if (replace) {
-    old <- file.path(path, .rich_io_known_files)
     if (file.access(path, 2L) != 0L) {
       stop("writeRich(): folder '", path, "' is not writable.", call. = FALSE)
     }
-    if (unlink(old[file.exists(old)], expand = FALSE) != 0L) {
-      stop("writeRich(): could not remove the old files in folder '", path, "'.",
-           call. = FALSE)
-    }
+    .rich_io_replace(files, path)
+  } else {
+    if (!dir.exists(path)) dir.create(path, recursive = TRUE)
+    ## The manifest goes last: a folder without one is never read as a result.
+    for (f in names(files)) .rich_io_write_lines(files[[f]], file.path(path, f))
   }
-  if (!dir.exists(path)) dir.create(path, recursive = TRUE)
-  ## The manifest goes last: a folder without one is never read as a result.
-  for (f in names(files)) .rich_io_write_lines(files[[f]], file.path(path, f))
   invisible(supplied_path)
 }
 
 ## The file names writeRich() writes; the only files overwrite = TRUE removes.
+## The manifest is first: .rich_io_replace() moves it aside before any table.
 .rich_io_known_files <- c("manifest.json", "result.tsv", "tested.tsv",
                           "detail.tsv", "input.tsv")
 
@@ -253,6 +265,114 @@ writeRich <- function(x, path, overwrite = FALSE) {
   con <- file(file, open = "wb")
   on.exit(close(con))
   writeLines(enc2utf8(lines), con, sep = "\n", useBytes = TRUE)
+}
+
+## Replace the result in `path` with `files` (manifest.json last). All new files
+## are written under temporary names first; only then are the old files moved
+## aside, manifest first, and the new ones moved in, manifest last. A folder
+## without a manifest is never read, so no mix of old and new tables ever is.
+.rich_io_replace <- function(files, path) {
+  old <- file.path(path, .rich_io_known_files)
+  old <- old[file.exists(old)]
+  folder <- old[dir.exists(old)]
+  if (length(folder)) {
+    stop(sprintf(paste("writeRich(): could not remove the old files in folder",
+                       "'%s': '%s' is a folder; the previous result is",
+                       "unchanged."), path, basename(folder[1L])), call. = FALSE)
+  }
+  new <- file.path(path, names(files))
+  staged <- tempfile(paste0(".writeRich-new-", names(files), "-"), path)
+  kept <- tempfile(paste0(".writeRich-old-", basename(old), "-"), path)
+  on.exit(if (unlink(staged, expand = FALSE) != 0L) {
+    warning("writeRich(): temporary files '.writeRich-new-*' could not be ",
+            "removed from folder '", path, "'.", call. = FALSE)
+  })
+  for (i in seq_along(files)) .rich_io_stage(files[[i]], staged[i], path)
+
+  ## Interrupts wait until the renames and what follows them are done.
+  suspendInterrupts({
+    aside <- TRUE
+    for (i in seq_along(old)) aside <- aside && .rich_io_rename(old[i], kept[i])
+    ok <- aside
+    for (i in seq_along(new)) ok <- ok && .rich_io_rename(staged[i], new[i])
+    if (!ok) {
+      restored <- .rich_io_restore(new, kept, old, aside)
+    } else if (unlink(kept, expand = FALSE) != 0L) {
+      warning("writeRich(): the new result was written, but old files ",
+              "'.writeRich-old-*' could not be removed from folder '", path,
+              "'.", call. = FALSE)
+    }
+  })
+  if (!ok) {
+    if (restored) {
+      stop(sprintf(paste("writeRich(): could not replace the result in folder",
+                         "'%s'; the previous result is unchanged."), path),
+           call. = FALSE)
+    }
+    left <- basename(kept[file.exists(kept)])
+    stop(sprintf(paste("writeRich(): could not replace the result in folder",
+                       "'%s', and the previous files could not all be put back.",
+                       "Check the folder before using it."), path),
+         if (length(left)) {
+           paste0(" Previous files under temporary names: ",
+                  paste(left, collapse = ", "), ". To recover, first delete ",
+                  "any result.tsv, tested.tsv, detail.tsv or input.tsv that ",
+                  "has a '.writeRich-old-' copy or that the old manifest does ",
+                  "not list, then rename each copy back without the prefix and ",
+                  "the random suffix, replacing manifest.json if it is there. ",
+                  "Once the folder reads correctly, delete the remaining ",
+                  "'.writeRich-' files.")
+         }, call. = FALSE)
+  }
+}
+
+## Write one file and make sure all of it is on disk. A full disk does not make
+## writeLines() fail: it shows as a warning from close() or only as a short file.
+.rich_io_stage <- function(lines, file, path) {
+  problem <- NULL
+  failed <- function(e) {
+    stop(sprintf(paste("writeRich(): could not write the new files in folder",
+                       "'%s'; the previous result is unchanged. %s"), path,
+                 paste(c(problem, conditionMessage(e)), collapse = "; ")),
+         call. = FALSE)
+  }
+  tryCatch({
+    withCallingHandlers(.rich_io_write_lines(lines, file), warning = function(w) {
+      problem <<- conditionMessage(w)
+      invokeRestart("muffleWarning")
+    })
+    bytes <- sum(nchar(enc2utf8(lines), type = "bytes") + 1)
+    if (!is.null(problem) || !isTRUE(file.size(file) == bytes)) {
+      stop("A file was not written completely.")
+    }
+  }, error = failed)
+}
+
+## Undo a part-done replacement. `aside` says every old file was moved away;
+## only then can a file at a new name be a new one, and only then is any
+## deleted. No old file goes back while a new one is still there, and the old
+## manifest only when every old table is back, so the folder is never readable
+## with a mix. TRUE when every old file is seen under its own name again.
+.rich_io_restore <- function(new, kept, old, aside) {
+  if (aside) {
+    .rich_io_remove(new[file.exists(new)])
+    if (any(file.exists(new))) return(FALSE)
+  }
+  ## old[1] is the manifest, so it comes last here.
+  for (i in rev(seq_along(old))) {
+    if (file.exists(kept[i]) && (i > 1L || all(file.exists(old[-1L])))) {
+      .rich_io_rename(kept[i], old[i])
+    }
+  }
+  all(file.exists(old)) && !any(file.exists(kept))
+}
+
+## The rollback's delete, apart so a test can make it fail.
+.rich_io_remove <- function(files) unlink(files, expand = FALSE)
+
+## file.rename() as TRUE or FALSE, so a failure is handled rather than warned.
+.rich_io_rename <- function(from, to) {
+  isTRUE(suppressWarnings(file.rename(from, to)))
 }
 
 ## Decide what to do with `path`: FALSE = write into a new or empty folder,

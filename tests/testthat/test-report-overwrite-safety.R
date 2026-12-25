@@ -354,11 +354,15 @@ test_that("a failed first report removes only what it wrote", {
     write_first_broken(d, first_write_count(), function(write_lines, lines, file) {
       writeLines("user notes", file.path(d, "notes.txt"))
       writeLines("more notes", file.path(d, "tables", "keep.txt"))
+      # The only other file in its subfolder, and a hidden one.
+      writeLines("hidden notes", file.path(d, "results", "group_1", ".notes"))
       broken_writes$silent(write_lines, lines, file)
     }),
     "richReport"
   )
-  expect_identical(entries_in(d), c("notes.txt", "tables", "tables/keep.txt"))
+  expect_identical(entries_in(d),
+                   c("notes.txt", "results", "results/group_1",
+                     "results/group_1/.notes", "tables", "tables/keep.txt"))
   expect_identical(readLines(file.path(d, "tables", "keep.txt")), "more notes")
 })
 

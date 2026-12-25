@@ -293,3 +293,108 @@ test_that("an interrupt during the swap waits until the swap is finished", {
   expect_identical(seen, "interrupted")
   expect_identical(report_state(d), second)
 })
+
+# The first write, into a new or empty folder.
+
+# Write the two-group report into `d` while the `nth` file write is replaced by
+# `broken`; returns the number of writes.
+write_first_broken <- function(d, nth, broken, remove = richR:::.rich_io_remove) {
+  x <- .rp_fq()
+  write_lines <- richR:::.rich_io_write_lines
+  count <- 0L
+  testthat::with_mocked_bindings(
+    richReport(x, d, figures = FALSE),
+    .rich_io_write_lines = function(lines, file) {
+      count <<- count + 1L
+      if (count == nth) broken(write_lines, lines, file) else write_lines(lines, file)
+    },
+    .rich_io_remove = remove,
+    .package = "richR"
+  )
+  count
+}
+
+# Every file and folder under `d`, hidden ones included.
+entries_in <- function(d) {
+  sort(list.files(d, recursive = TRUE, all.files = TRUE, include.dirs = TRUE,
+                  no.. = TRUE), method = "radix")
+}
+
+first_write_count <- local({
+  count <- NULL
+  function() {
+    if (is.null(count)) {
+      count <<- write_first_broken(tempfile("report-first-"), 0L, NULL)
+    }
+    count
+  }
+})
+
+test_that("a first report that is not complete stops and leaves nothing", {
+  # Catches a truncated table, page or manifest being accepted, with only a
+  # warning or nothing, and files or subfolders of the call being left behind.
+  for (kind in names(broken_writes)) {
+    for (nth in seq_len(first_write_count())) {
+      info <- paste(kind, "write", nth)
+      d <- tempfile("report-first-")
+      expect_error(write_first_broken(d, nth, broken_writes[[kind]]),
+                   "richReport\\(\\): could not write.*no file of this call is left",
+                   info = info)
+      expect_identical(entries_in(d), character(0), info = info)
+    }
+  }
+})
+
+test_that("a failed first report removes only what it wrote", {
+  # Catches the clean-up removing the folder the caller made, or a file that
+  # appeared in it, or in one of its subfolders, while the report was written.
+  d <- tempfile("report-first-")
+  dir.create(d)
+  expect_error(
+    write_first_broken(d, first_write_count(), function(write_lines, lines, file) {
+      writeLines("user notes", file.path(d, "notes.txt"))
+      writeLines("more notes", file.path(d, "tables", "keep.txt"))
+      broken_writes$silent(write_lines, lines, file)
+    }),
+    "richReport"
+  )
+  expect_identical(entries_in(d), c("notes.txt", "tables", "tables/keep.txt"))
+  expect_identical(readLines(file.path(d, "tables", "keep.txt")), "more notes")
+})
+
+test_that("an interrupted first report leaves nothing", {
+  # Catches the clean-up running only for errors.
+  d <- tempfile("report-first-")
+  seen <- tryCatch(
+    write_first_broken(d, 3L, function(write_lines, lines, file) {
+      write_lines(lines[1L], file)
+      signalCondition(structure(list(), class = c("interrupt", "condition")))
+    }),
+    interrupt = function(e) "interrupted"
+  )
+  expect_identical(seen, "interrupted")
+  expect_identical(entries_in(d), character(0))
+})
+
+test_that("a first report that cannot be cleaned up names the files left", {
+  # Catches the message claiming the folder is clean when it is not.
+  d <- tempfile("report-first-")
+  message <- tryCatch(
+    write_first_broken(d, 2L, broken_writes$silent, remove = function(files) 1L),
+    error = conditionMessage
+  )
+  expect_match(message, "could not be removed: rerun\\.R, results/group_1/")
+  expect_false(grepl("no file of this call", message))
+  expect_false(file.exists(file.path(d, "manifest.json")))
+})
+
+test_that("a first report with non-ASCII text succeeds quietly", {
+  # Catches the written-completely check counting characters, not bytes, and a
+  # finished report being cleaned away.
+  d <- tempfile("report-first-")
+  x <- .rp_fq()
+  expect_no_condition(out <- withVisible(
+    richReport(x, d, figures = FALSE, title = "caf\u00e9 \u65e5\u672c")))
+  expect_identical(out, list(value = d, visible = FALSE))
+  expect_true(accepted(d))
+})

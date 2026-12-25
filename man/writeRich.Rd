@@ -51,7 +51,12 @@ plain \code{data.frame} (for example the \code{grouped_df} that
 its identifier column (\code{Annot} or \code{pathway}) or \code{Term}, and
 on an existing non-empty \code{path}. With \code{overwrite = TRUE} only a
 folder previously written by \code{writeRich()} is replaced; its table files
-and manifest are removed, nothing else.
+and manifest are replaced or removed, nothing else. Every new file is first
+written completely under a temporary name in the folder, so when a write
+fails the previous result is still there unchanged. The new files then take
+the place of the old ones; if that step fails the old files are put back,
+and when that fails too the folder is left without a readable result and the
+error names the files that hold the previous one.
 }
 \seealso{
 \code{\link{readRich}}, \code{\link{testedTerms}}

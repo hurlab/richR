@@ -6,6 +6,10 @@
 
 - `richUpset()` drew each set-size bar above its matrix row when the set-size
   panel is shown. The bars and rows now line up.
+- `writeRich(overwrite = TRUE)` removed the previous result before writing the
+  new one, so a failed write (a full disk, an interrupted session) lost it. The
+  new files are now written completely before the old ones are replaced, and a
+  full disk is reported as an error.
 
 ## Version 0.2.1 (2026-11-06)
 

@@ -85,3 +85,51 @@ test_that("a successful overwrite leaves exactly the new result", {
   expect_identical(readLines(file.path(d, "keep.txt")), "user notes")
   expect_identical(readRich(d), bare)
 })
+
+# Overwrite `d` with `new` while the renames picked by `fails` return FALSE.
+overwrite_with_failing_rename <- function(new, d, fails) {
+  rename <- richR:::.rich_io_rename
+  count <- 0L
+  testthat::with_mocked_bindings(
+    writeRich(new, d, overwrite = TRUE),
+    .rich_io_rename = function(from, to) {
+      count <<- count + 1L
+      if (fails(count)) FALSE else rename(from, to)
+    },
+    .package = "richR"
+  )
+}
+
+test_that("a failed replacement step puts the old result back", {
+  # Catches a half-swapped folder: some old files aside, some new ones in.
+  new <- .fora_reference(pvalue = 1)
+  # Four old files are moved aside (renames 1-4), four new ones in (5-8).
+  for (nth in 1:8) {
+    d <- old_result_folder()
+    first <- readRich(d)
+    before <- folder_state(d)
+    expect_error(overwrite_with_failing_rename(new, d, function(n) n == nth),
+                 "writeRich.*previous result is unchanged",
+                 info = paste("rename", nth))
+    expect_identical(folder_state(d), before, info = paste("rename", nth))
+    expect_identical(readRich(d), first, info = paste("rename", nth))
+  }
+})
+
+test_that("a replacement that cannot be undone is unreadable and loses nothing", {
+  # Catches old and new tables accepted together by readRich(), and the only
+  # copy of an old file being deleted with the temporary files.
+  new <- .fora_reference(pvalue = 1)
+  for (nth in c(2L, 6L, 8L)) {
+    d <- old_result_folder()
+    before <- folder_state(d)
+    expect_error(overwrite_with_failing_rename(new, d, function(n) n >= nth),
+                 "could not all be put back.*\\.writeRich-old-manifest\\.json",
+                 info = paste("rename", nth))
+    expect_error(readRich(d), "no manifest.json", info = paste("rename", nth))
+    after <- folder_state(d)
+    expect_true(all(before %in% after), info = paste("rename", nth))
+    expect_false(any(grepl("^\\.writeRich-new-", names(after))),
+                 info = paste("rename", nth))
+  }
+})

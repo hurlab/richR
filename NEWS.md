@@ -1,5 +1,12 @@
 # richR Updates
 
+## Development version
+
+### Bug fixes
+
+- `richUpset()` drew each set-size bar above its matrix row when the set-size
+  panel is shown. The bars and rows now line up.
+
 ## Version 0.2.1 (2026-11-06)
 
 This patch release fixes data integrity, sparse plotting and HTML export.

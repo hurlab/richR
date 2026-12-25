@@ -40,8 +40,10 @@
 #' and when that fails too the error names the files that hold the previous
 #' result. If R is killed during that step and the folder has no
 #' \code{manifest.json}, the previous files are there under names starting
-#' \code{.writeRich-old-}: rename each back, without that prefix and the random
-#' suffix, replacing any file of the same name.
+#' \code{.writeRich-old-}: restore them by hand, renaming each back without that
+#' prefix and the random suffix and replacing any file of the same name. A later
+#' call never removes, restores or reads the \code{.writeRich-} files an earlier
+#' crash left behind.
 #'
 #' @param x a \code{richResult} or \code{GSEAResult} object
 #' @param path folder to write; created when it does not exist

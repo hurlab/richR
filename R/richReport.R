@@ -64,6 +64,9 @@
 #' under \code{tables/} and \code{results/} and of \code{rerun.R}). The
 #' generation time is the only value that depends on when the call ran.
 #'
+#' When a file of a new report cannot be written completely, the call stops and
+#' removes what it wrote; \code{path} itself stays.
+#'
 #' @section Report:
 #' \code{report.html} is one file without scripts, external resources or
 #' network access: styles are inline and figures are embedded PNG images.
@@ -523,8 +526,45 @@ richReport <- function(x, path, themes = NULL, stats = NULL, sensitivity = NULL,
       return(.report_replace(plan, path))
     }
   }
+  .report_create(plan, path)
+}
+
+## A first write, into a new or empty folder. When the call does not finish, the
+## files it began are removed, and then the subfolders that leaves empty; `path`
+## itself stays.
+.report_create <- function(plan, path) {
   dir.create(path, recursive = TRUE, showWarnings = FALSE)
-  .report_fill(plan, path, .rich_io_write_lines)
+  begun <- character(0)
+  done <- FALSE
+  clean <- function() {
+    .rich_io_remove(file.path(path, begun))
+    ## "results/group_<i>" and "tables", then "results".
+    folders <- dirname(names(plan$files))
+    folders <- setdiff(c(folders, dirname(folders)), ".")
+    for (folder in file.path(path, folders[order(nchar(folders), decreasing = TRUE)])) {
+      if (!length(list.files(folder, all.files = TRUE, no.. = TRUE))) {
+        unlink(folder, recursive = TRUE, expand = FALSE)
+      }
+    }
+  }
+  on.exit(if (!done) clean())
+  .report_fill(plan, path, function(lines, file) {
+    begun <<- c(begun, substring(file, nchar(path) + 2L))
+    problem <- .rich_io_write_checked(lines, file)
+    if (!is.null(problem)) {
+      clean()
+      left <- begun[file.exists(file.path(path, begun))]
+      stop(sprintf("richReport(): could not write the report in folder '%s'; %s. %s",
+                   path,
+                   if (length(left)) {
+                     paste0("these files it began could not be removed: ",
+                            paste(left, collapse = ", "),
+                            ". Delete them before using the folder")
+                   } else "no file of this call is left there",
+                   problem), call. = FALSE)
+    }
+  })
+  done <- TRUE
   invisible(path)
 }
 

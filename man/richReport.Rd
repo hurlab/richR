@@ -108,6 +108,9 @@ plot function, the drawn count \code{k}, the reported count \code{n} and
 the rule), \code{tables} and \code{checksums} (the SHA-256 of every file
 under \code{tables/} and \code{results/} and of \code{rerun.R}). The
 generation time is the only value that depends on when the call ran.
+
+When a file of a new report cannot be written completely, the call stops and
+removes what it wrote; \code{path} itself stays.
 }
 
 \section{Report}{

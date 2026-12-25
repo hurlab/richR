@@ -32,6 +32,7 @@ report_state <- function(d) {
   content <- vapply(entries, function(f) {
     file <- file.path(d, f)
     if (dir.exists(file)) return("folder")
+    if (!file.exists(file)) return(paste("broken link to", Sys.readlink(file)))
     text <- readChar(file, file.size(file), useBytes = TRUE)
     gsub("[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]{8}Z", "<time>", text, useBytes = TRUE)
   }, character(1))
@@ -575,4 +576,36 @@ test_that("a folder that cannot be listed is refused", {
   Sys.chmod(d, "0755")
   expect_identical(list.files(d, all.files = TRUE, no.. = TRUE), "rerun.R")
   expect_identical(readLines(script), "mine")
+})
+
+test_that("a link that was already broken is kept when the overwrite fails", {
+  # Catches it being left out of the old entries, then deleted as a new one.
+  skip_on_os("windows")
+  target <- file.path(tempdir(), "not-mounted", "report.html")
+  broken <- function() {
+    d <- old_report_folder()
+    unlink(file.path(d, "report.html"))
+    file.symlink(target, file.path(d, "report.html"))
+    d
+  }
+  # Five old entries are moved aside, then five new ones in.
+  for (nth in 1:10) {
+    info <- paste("rename", nth)
+    d <- broken()
+    before <- report_state(d)
+    message <- tryCatch({
+      overwrite_with(d, failing(function(n) n == nth))
+      "no error"
+    }, error = conditionMessage)
+    expect_match(message, "the previous report is unchanged", info = info)
+    expect_identical(Sys.readlink(file.path(d, "report.html")), target,
+                     info = info)
+    expect_identical(report_state(d), before, info = info)
+  }
+  # A successful overwrite puts the new file in the link's place.
+  d <- broken()
+  expect_no_warning(write_new(d))
+  expect_identical(Sys.readlink(file.path(d, "report.html")), "")
+  expect_identical(report_state(d), new_report_state())
+  expect_false(file.exists(target))
 })

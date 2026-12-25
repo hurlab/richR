@@ -476,3 +476,43 @@ test_that("a folder that cannot be listed is refused", {
   expect_identical(list.files(d, all.files = TRUE, no.. = TRUE), "result.tsv")
   expect_identical(readLines(table), "mine")
 })
+
+test_that("a link that was already broken is kept when the overwrite fails", {
+  # Catches it being left out of the old files, then deleted as a new one.
+  skip_on_os("windows")
+  new <- .fora_reference(pvalue = 1)
+  target <- file.path(tempdir(), "not-mounted", "tested.tsv")
+  broken <- function() {
+    d <- old_result_folder()
+    unlink(file.path(d, "tested.tsv"))
+    file.symlink(target, file.path(d, "tested.tsv"))
+    d
+  }
+  # Four old files are moved aside, then four new ones in.
+  for (nth in 1:8) {
+    info <- paste("rename", nth)
+    d <- broken()
+    before <- folder_state(d)
+    message <- tryCatch({
+      overwrite_with_failing_rename(new, d, function(n) n == nth)
+      "no error"
+    }, error = conditionMessage)
+    expect_match(message, "previous result is unchanged", info = info)
+    expect_identical(Sys.readlink(file.path(d, "tested.tsv")), target,
+                     info = info)
+    expect_identical(folder_state(d), before, info = info)
+  }
+  # When nothing can be moved back, the link is named with the other old files.
+  expect_error(
+    overwrite_with_failing_rename(new, broken(), function(n) n >= 5L),
+    "[.]writeRich-old-tested[.]tsv-")
+  # A successful overwrite puts the new file in the link's place.
+  d <- broken()
+  expect_no_warning(writeRich(new, d, overwrite = TRUE))
+  expect_identical(Sys.readlink(file.path(d, "tested.tsv")), "")
+  expect_identical(sort(list.files(d, all.files = TRUE, no.. = TRUE)),
+                   c("detail.tsv", "keep.txt", "manifest.json", "result.tsv",
+                     "tested.tsv"))
+  expect_identical(readRich(d), as_read(new))
+  expect_false(file.exists(target))
+})

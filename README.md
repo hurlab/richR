@@ -28,6 +28,28 @@ and you can supply custom gene sets via GMT files or named lists.
 - **Publication-quality UpSet plots** with pixel-accurate panel alignment and
   intuitive color-blended multi-set bars (`richUpset()`)
 
+## Notices
+
+**2026-12-25 — Linux: install `BH` 1.90.0-1 before the dependencies.**
+On Linux, BiocParallel 1.46.0 (Bioconductor 3.23) is built from source and
+does not compile against `BH` 1.93.0-1, the current CRAN version. richR
+needs BiocParallel through `fgsea`, so a fresh installation of the richR
+dependencies stops there. The problem is not in richR and affects every
+richR version. Windows and macOS installations that use binary packages,
+and Linux libraries that already contain BiocParallel, are not affected.
+
+Until Bioconductor releases a BiocParallel that builds with the current
+`BH`, install the previous `BH` first and then install richR as usual:
+
+```r
+install.packages(
+  "https://cran.r-project.org/src/contrib/Archive/BH/BH_1.90.0-1.tar.gz",
+  repos = NULL, type = "source"
+)
+```
+
+This notice will be removed when the workaround is no longer needed.
+
 ## Installation
 
 richR 0.2.2 requires R 4.6 or later.

@@ -1,5 +1,13 @@
 # richR Updates
 
+## Development version
+
+### Documentation
+
+- Bug reports for the hurlab fork now go to the fork's issue tracker at
+  <https://github.com/hurlab/richR/issues>; the `BugReports` field is
+  restored.
+
 ## Version 0.2.2 (2026-12-25)
 
 This patch release fixes the row alignment of `richUpset()` and makes

@@ -660,8 +660,9 @@ enrichment fixes ([#14](https://github.com/guokai8/richR/pull/14)).
 
 ## Contact
 
-For questions or bug reports on the hurlab fork, please email the
-maintainer; `maintainer("richR")` prints the address, which is also in
-the `DESCRIPTION` file. The fork's issue tracker is not enabled.
+For bug reports on the hurlab fork, please open an issue at
+[hurlab/richR](https://github.com/hurlab/richR/issues). For other
+questions, email the maintainer; `maintainer("richR")` prints the
+address, which is also in the `DESCRIPTION` file.
 For issues affecting upstream, please file at
 [guokai8/richR](https://github.com/guokai8/richR/issues).

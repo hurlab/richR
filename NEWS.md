@@ -7,6 +7,9 @@
 - Bug reports for the hurlab fork now go to the fork's issue tracker at
   <https://github.com/hurlab/richR/issues>; the `BugReports` field is
   restored.
+- The README has a dated notice (2026-12-25) for Linux: BiocParallel 1.46.0
+  does not compile against `BH` 1.93.0-1, so `BH` 1.90.0-1 must be installed
+  before the richR dependencies. The notice is temporary.
 
 ## Version 0.2.2 (2026-12-25)
 

@@ -49,13 +49,28 @@
   expect_identical(labs_now, labs_ref, info = name)
 }
 
+# Network plots place their nodes with an iterative force layout. Its result
+# is not bit-stable across operating systems, and the reference was recorded
+# on Linux. Elsewhere the coordinates are left out; nodes, edges, labels and
+# every other drawn column are still compared.
+.m61_layout_cols <- c("x", "y", "xend", "yend")
+.m61_drop_layout <- function(s) {
+  drop <- function(d) d[, setdiff(names(d), .m61_layout_cols), drop = FALSE]
+  s$data <- drop(s$data)
+  s$layers <- lapply(s$layers, drop)
+  s
+}
+
 .m61_expect_reference <- function(now, ref) {
   expect_gt(length(now), 0)
+  portable <- !identical(Sys.info()[["sysname"]], "Linux")
   for (name in names(now)) {
     expect_true(name %in% names(ref), info = name)
     if (name %in% .m61_ic2_calls) next
     if (startsWith(name, "richHeatmap")) {
       .m61_expect_heatmap_equal(now[[name]], ref[[name]], name)
+    } else if (portable && grepl("richNet", name, fixed = TRUE)) {
+      expect_identical(.m61_drop_layout(now[[name]]), .m61_drop_layout(ref[[name]]), info = name)
     } else {
       expect_identical(now[[name]], ref[[name]], info = name)
     }

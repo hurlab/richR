@@ -1,7 +1,7 @@
 # richR <img src="man/figures/logo.png" align="right" height="120" />
 
 [![Project Status:](https://www.repostatus.org/badges/latest/active.svg)](https://www.repostatus.org/#active)
-[![](https://img.shields.io/badge/version-0.2.2-green.svg)](https://github.com/hurlab/richR)
+[![](https://img.shields.io/badge/version-0.2.3-green.svg)](https://github.com/hurlab/richR)
 ![](https://img.shields.io/github/languages/code-size/hurlab/richR)
 [![DOI](https://zenodo.org/badge/243827597.svg)](https://zenodo.org/badge/latestdoi/243827597)
 
@@ -52,15 +52,15 @@ This notice will be removed when the workaround is no longer needed.
 
 ## Installation
 
-richR 0.2.2 requires R 4.6 or later.
+richR 0.2.3 requires R 4.6 or later.
 
 richR is distributed through GitHub and is not intended for CRAN submission.
 Any future package-repository submission will target Bioconductor.
 
 ```r
-# Install the 0.2.2 release from GitHub
+# Install the 0.2.3 release from GitHub
 library(devtools)
-install_github("hurlab/richR", ref = "v0.2.2")
+install_github("hurlab/richR", ref = "v0.2.3")
 ```
 
 Bioconductor annotation packages are needed for building annotations:
@@ -80,6 +80,8 @@ BiocManager::install("reactome.db")                      # Reactome (optional)
 - **0.2.2** returns the same enrichment results as 0.2.1. It fixes the row
   alignment of `richUpset()` and keeps the previous `writeRich()` or
   `richReport()` output when an overwrite fails.
+- **0.2.3** has the same package code as 0.2.2. It adds the bug-report
+  link and the Linux installation notice, and fixes tests on Windows.
 
 See [NEWS.md](NEWS.md) for the full list of changes, including how to
 restore the 0.1.x filtering.
@@ -664,7 +666,7 @@ If you use richR in your research, please cite:
 
 ```
 Guo K and Hur J (2026). richR: Functional enrichment analysis and visualization.
-R package version 0.2.2. https://github.com/hurlab/richR
+R package version 0.2.3. https://github.com/hurlab/richR
 ```
 
 Upstream releases and their historical DOIs are maintained at

@@ -1,6 +1,9 @@
 # richR Updates
 
-## Development version
+## Version 0.2.3 (2026-12-26)
+
+This patch release carries documentation and test changes made after 0.2.2.
+The package code, defaults, results and bundled data are identical to 0.2.2.
 
 ### Documentation
 
@@ -10,6 +13,11 @@
 - The README has a dated notice (2026-12-25) for Linux: BiocParallel 1.46.0
   does not compile against `BH` 1.93.0-1, so `BH` 1.90.0-1 must be installed
   before the richR dependencies. The notice is temporary.
+
+### Tests
+
+- Six tests that failed on Windows because they assumed a Linux system or an
+  installed pandoc now pass there. None of the failures was a package defect.
 
 ## Version 0.2.2 (2026-12-25)
 

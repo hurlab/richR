@@ -69,7 +69,11 @@ test_that("public network wrappers honor HTML saving only for interactive output
                 function(...) richNetwork(g, gene = x@gene, ...),
                 function(...) richNetmap(list(x), ...))
   grDevices::pdf(NULL); on.exit(grDevices::dev.off(), add = TRUE)
+  # Saving a self-contained widget needs pandoc; without it only the calls
+  # that write no HTML file are checked.
+  has_pandoc <- requireNamespace("rmarkdown", quietly = TRUE) && rmarkdown::pandoc_available()
   for (i in seq_along(calls)) for (save in c(FALSE, TRUE)) for (interactive in c(TRUE, FALSE)) {
+    if (save && interactive && !has_pandoc) next
     path <- file.path(dir, paste(i, save, interactive, sep = "-"))
     p <- calls[[i]](pvalue = 1, padj = NULL, weightcut = 0, visNet = interactive,
                     savehtml = save, filename = path)
